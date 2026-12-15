@@ -186,4 +186,111 @@ public class MotivationScorerTests
         // though valence is extreme — it's just small.
         caregiver.Autonomy.Should().BeGreaterOrEqualTo(0f);
     }
+
+    // ── Life Engine A.0b — input-sourced autonomy ──────────────────────────
+    // Issue #212 (2026-12-15). Autonomy no longer derives from
+    // severity × valenceNeutrality (judgment-on-locked-output); it combines
+    // body-state (Restlessness + AmbientBodySense + (1-Tiredness)) with the
+    // share of retrieval classified as self-originated (OwnOutput + Anchored).
+
+    private static EmotionalState MakeStateBody(
+        float tiredness = 0.2f, float restlessness = 0.2f,
+        float grounded = 0.5f, float ambient = 0.3f)
+    {
+        var s = MakeState();
+        s.Tiredness = tiredness;
+        s.Restlessness = restlessness;
+        s.Groundedness = grounded;
+        s.AmbientBodySense = ambient;
+        return s;
+    }
+
+    [Fact]
+    public void ScoreVector_InputSourcedAutonomy_HighBodyDrive_ProducesHighAutonomy()
+    {
+        // With default BodyStateShare=0.5, body-only autonomy caps at 0.75
+        // (0.5 share × 1.5 scale). Max out body state, expect above 0.6.
+        var state = MakeStateBody(tiredness: 0.1f, restlessness: 0.9f, ambient: 0.8f);
+        var vec = MotivationScorer.ScoreVector(
+            0.5f, 0.1f, state, worldOriginFraction: 0f,
+            selfOriginatedFraction: 0f, useInputSourcedAutonomy: true);
+        vec.Autonomy.Should().BeGreaterThan(0.6f);
+    }
+
+    [Fact]
+    public void ScoreVector_InputSourcedAutonomy_BothSignalsHigh_ProducesMaxAutonomy()
+    {
+        // Both body-state AND self-origin-share maxed → autonomy approaches 1.5.
+        var state = MakeStateBody(tiredness: 0.0f, restlessness: 1.0f, ambient: 1.0f);
+        var vec = MotivationScorer.ScoreVector(
+            0.5f, 0.1f, state, worldOriginFraction: 0f,
+            selfOriginatedFraction: 1.0f, useInputSourcedAutonomy: true);
+        vec.Autonomy.Should().BeGreaterThan(1.4f);
+    }
+
+    [Fact]
+    public void ScoreVector_InputSourcedAutonomy_HighSelfOriginShare_ProducesHighAutonomy()
+    {
+        var state = MakeStateBody(tiredness: 0.9f, restlessness: 0.1f, ambient: 0.1f);
+        var vec = MotivationScorer.ScoreVector(
+            0.5f, 0.1f, state, worldOriginFraction: 0f,
+            selfOriginatedFraction: 1.0f, useInputSourcedAutonomy: true);
+        vec.Autonomy.Should().BeGreaterThan(0.6f);
+    }
+
+    [Fact]
+    public void ScoreVector_InputSourcedAutonomy_LowOnBothAxes_ProducesLowAutonomy()
+    {
+        var state = MakeStateBody(tiredness: 0.95f, restlessness: 0.05f, ambient: 0.1f);
+        var vec = MotivationScorer.ScoreVector(
+            0.5f, 0.9f, state, worldOriginFraction: 0f,
+            selfOriginatedFraction: 0.05f, useInputSourcedAutonomy: true);
+        vec.Autonomy.Should().BeLessThan(0.3f);
+    }
+
+    [Fact]
+    public void ScoreVector_InputSourcedAutonomy_DecoupledFromSeverityAndValence()
+    {
+        // The whole point of A.0b: autonomy no longer depends on the
+        // severity × valenceNeutrality product (judgments on locked output).
+        // Holding body-state + self-origin-share constant, varying
+        // severity/valence must leave autonomy unchanged.
+        var state = MakeStateBody(tiredness: 0.3f, restlessness: 0.5f, ambient: 0.4f);
+        var a1 = MotivationScorer.ScoreVector(
+            0.1f, 0.1f, state, 0f,
+            selfOriginatedFraction: 0.3f, useInputSourcedAutonomy: true).Autonomy;
+        var a2 = MotivationScorer.ScoreVector(
+            0.9f, 0.9f, state, 0f,
+            selfOriginatedFraction: 0.3f, useInputSourcedAutonomy: true).Autonomy;
+        a1.Should().BeApproximately(a2, 0.0001f);
+    }
+
+    [Fact]
+    public void ScoreVector_LegacyFormula_UnchangedWhenFlagOff()
+    {
+        // Backward-compat: existing call sites that do NOT pass the A.0b
+        // params get identical results to pre-#212 behavior.
+        var state = MakeState();
+        var legacy = MotivationScorer.ScoreVector(0.7f, 0.5f, state, 0.2f);
+        // Legacy formula: autonomy = severity × valenceNeutrality × 1.5
+        //                = 0.5 × (1 - |0.7-0.5|×2) × 1.5 = 0.5 × 0.6 × 1.5 = 0.45
+        legacy.Autonomy.Should().BeApproximately(0.45f, 0.001f);
+    }
+
+    [Fact]
+    public void ScoreVector_AutonomyWeights_Override_ChangesOutput()
+    {
+        // Confirm weights thread through from AniOptions.
+        var state = MakeStateBody(tiredness: 0.5f, restlessness: 1.0f, ambient: 0.0f);
+        var defaults = MotivationScorer.ScoreVector(
+            0.5f, 0.1f, state, 0f,
+            selfOriginatedFraction: 0f, useInputSourcedAutonomy: true);
+        var restlessnessHeavy = MotivationScorer.ScoreVector(
+            0.5f, 0.1f, state, 0f,
+            selfOriginatedFraction: 0f, useInputSourcedAutonomy: true,
+            autonomyWeights: new MotivationScorer.AutonomyWeights(
+                BodyRestlessness: 1.0f, BodyAmbient: 0f, BodyWakefulness: 0f,
+                BodyStateShare: 1.0f));
+        restlessnessHeavy.Autonomy.Should().BeGreaterThan(defaults.Autonomy);
+    }
 }

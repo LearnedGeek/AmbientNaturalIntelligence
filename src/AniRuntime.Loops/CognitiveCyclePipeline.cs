@@ -618,19 +618,38 @@ public class CognitiveCyclePipeline : ICognitiveCyclePipeline
         // DesireEngine drift still consumes .Relatedness; autonomy and
         // competence are logged for baseline distribution. See
         // docs/spec/ANI-Agentic-Lens-Layer2-Plan.md §3 Phase 2a.
-        var worldOriginFraction = 0f;
+        // Life Engine A.0b (2026-12-15, #212) added the self-originated share:
+        // fraction of the retrieval pool whose origin is OwnOutput or Anchored
+        // (Ani's own prior cognition or her foundation seeds). This is the
+        // "share of self-originated perception" from §8 Decision 2 — the
+        // input-sourced autonomy signal paired with interoceptive body-state.
+        var worldOriginFraction        = 0f;
+        var selfOriginatedFraction     = 0f;
         if (snapshot.RelevantMemory.Count > 0)
         {
-            var worldCount = 0;
+            var worldCount   = 0;
+            var selfOrigCount = 0;
             for (var i = 0; i < snapshot.RelevantMemory.Count; i++)
             {
-                if (RetrievalOriginClassifier.Classify(snapshot.RelevantMemory[i]) == RetrievalOrigin.World)
-                    worldCount++;
+                var origin = RetrievalOriginClassifier.Classify(snapshot.RelevantMemory[i]);
+                if (origin == RetrievalOrigin.World) worldCount++;
+                if (origin == RetrievalOrigin.OwnOutput || origin == RetrievalOrigin.Anchored) selfOrigCount++;
             }
-            worldOriginFraction = worldCount / (float)snapshot.RelevantMemory.Count;
+            worldOriginFraction    = worldCount    / (float)snapshot.RelevantMemory.Count;
+            selfOriginatedFraction = selfOrigCount / (float)snapshot.RelevantMemory.Count;
         }
 
-        var motivationVec = MotivationScorer.ScoreVector(valence, obs.Severity, postShift, worldOriginFraction);
+        var autonomyWeights = new MotivationScorer.AutonomyWeights(
+            BodyRestlessness: (float)_aniOptions.AutonomyBodyRestlessnessWeight,
+            BodyAmbient:      (float)_aniOptions.AutonomyBodyAmbientWeight,
+            BodyWakefulness:  (float)_aniOptions.AutonomyBodyWakefulnessWeight,
+            BodyStateShare:   (float)_aniOptions.AutonomyBodyStateShare);
+
+        var motivationVec = MotivationScorer.ScoreVector(
+            valence, obs.Severity, postShift, worldOriginFraction,
+            selfOriginatedFraction:     selfOriginatedFraction,
+            useInputSourcedAutonomy:    _aniOptions.InputSourcedAutonomyEnabled,
+            autonomyWeights:            autonomyWeights);
         var motivation    = motivationVec.Relatedness;
 
         // Theme R.4 (#64) — pipe the just-computed vector back via the
@@ -642,9 +661,11 @@ public class CognitiveCyclePipeline : ICognitiveCyclePipeline
         {
             _log.LogInformation(
                 "motivation vector: relatedness={Relatedness:F2} autonomy={Autonomy:F2} competence={Competence:F2} " +
-                "(valence={Valence:F2} severity={Severity:F2} worldFrac={WorldFrac:F2})",
+                "(valence={Valence:F2} severity={Severity:F2} worldFrac={WorldFrac:F2} selfOrigFrac={SelfOrigFrac:F2} " +
+                "inputSourcedAutonomy={InputSourcedAutonomy})",
                 motivationVec.Relatedness, motivationVec.Autonomy, motivationVec.Competence,
-                valence, obs.Severity, worldOriginFraction);
+                valence, obs.Severity, worldOriginFraction, selfOriginatedFraction,
+                _aniOptions.InputSourcedAutonomyEnabled);
         }
 
         // May 3, 2026 — per-cycle 4D emotional-state log line (gap-watch row
