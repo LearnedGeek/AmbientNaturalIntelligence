@@ -62,4 +62,36 @@ public class SubstrateTaggingTests
         SubstrateTagging.SanitizeContent(null).Should().Be(string.Empty);
         SubstrateTagging.SanitizeContent(string.Empty).Should().Be(string.Empty);
     }
+
+    [Fact]
+    public void SanitizeContent_NeverGrowsLength()
+    {
+        // PR #216 Devin round-6 finding: a padded sentinel (e.g. " ⏎ ")
+        // expanded each LF to 3 chars, pushing content past the caller's
+        // 400-char cap and clipping real evidence. One-char marker keeps
+        // |sanitized| <= |original| for any input.
+        var multiline = "a\nb\r\nc\rd\te";
+        var sanitized = SubstrateTagging.SanitizeContent(multiline);
+
+        // Original: a,\n,b,\r,\n,c,\r,d,\t,e → 10 UTF-16 code units
+        // Sanitized: a,⏎,b,⏎,c,⏎,d,space,e → 9 UTF-16 code units (CRLF collapsed)
+        sanitized.Length.Should().BeLessThanOrEqualTo(multiline.Length);
+    }
+
+    [Fact]
+    public void SanitizeContent_AtCapBoundary_DoesNotClipEvidence()
+    {
+        // Devin's example: a 400-char reflection with three LF line breaks
+        // that ends with " finished". With a 3-char sentinel the rendered
+        // text would be 406 chars and the extractor's cap would cut off
+        // " finished" to " fi…". With a 1-char sentinel the final text
+        // stays at 400 and the evidence survives.
+        var filler = new string('x', 390);
+        var payload = filler.Insert(100, "\n").Insert(200, "\n").Insert(300, "\n") + " finish";
+        // payload is 393 (filler + 3 LFs) + 7 (" finish") = 400 chars pre-sanitize
+        var sanitized = SubstrateTagging.SanitizeContent(payload);
+
+        sanitized.Length.Should().Be(400);
+        sanitized.Should().EndWith(" finish");
+    }
 }

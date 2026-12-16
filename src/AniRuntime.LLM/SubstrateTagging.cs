@@ -50,18 +50,26 @@ internal static class SubstrateTagging
     /// on PR #216 round 5 (2026-12-16). The tag is trusted (we emit it);
     /// the content is not (it originates from external sources such as
     /// Twilio SMS, RSS, or anything a perception source captures).
+    ///
+    /// <para>
+    /// Uses a one-character marker so sanitization never grows the row past
+    /// the caller's length cap and clips real evidence — Devin finding on
+    /// PR #216 round 6 (2026-12-16). CRLF collapses to a single marker
+    /// (1 char), lone LF/CR stay at 1 char, tab stays at 1 char. Any
+    /// combination of control chars produces a string no longer than the
+    /// input.
+    /// </para>
     /// </summary>
     public static string SanitizeContent(string? content)
     {
         if (string.IsNullOrEmpty(content)) return string.Empty;
-        // Replace CR / LF / CRLF with a visible sentinel so the model can
-        // still see that the source had a line break without the row
-        // boundary being broken. Also collapse any tab to a single space so
-        // no indentation can mimic the two-space row prefix.
+        // U+23CE RETURN SYMBOL — one UTF-16 code unit; keeps the visible
+        // "there was a line break here" signal without padding the row.
+        // Order: CRLF first so the pair doesn't become two markers.
         return content
-            .Replace("\r\n", " ⏎ ")
-            .Replace("\n",   " ⏎ ")
-            .Replace("\r",   " ⏎ ")
-            .Replace("\t",   " ");
+            .Replace("\r\n", "⏎")
+            .Replace("\n",   "⏎")
+            .Replace("\r",   "⏎")
+            .Replace('\t',   ' ');
     }
 }
