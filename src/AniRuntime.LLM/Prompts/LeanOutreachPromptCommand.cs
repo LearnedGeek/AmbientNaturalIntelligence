@@ -51,24 +51,32 @@ public sealed class LeanOutreachPromptCommand : IPromptCommand<LeanOutreachPromp
         var now     = DateTimeOffset.Now;
         var traits  = string.Join("; ", cs.CoreTraits.Take(3));
 
-        var worldLine = string.IsNullOrWhiteSpace(cs.Occupation)
-            ? string.Empty
-            : $"Your world: {cs.Occupation}.";
-        var natureSeed = cs.NatureGrounding.Count > 0
-            ? " " + string.Join(" ", cs.NatureGrounding.Take(2))
-            : string.Empty;
+        // Review feedback (PR #222, Copilot 2026-12-16) — do NOT inject
+        // Occupation or NatureGrounding here. Those are fixed character
+        // substrate (character-seed.json: "the kitchen, the couch, the
+        // quiet corner where I read" etc.) and would appear in every
+        // outreach — exactly the repeated-substrate shape K.3 removed.
+        // Only Name + CoreTraits (personality, not scene) + the speech-
+        // act anchor are allowed in this prompt. CoreTraits are
+        // personality descriptors, not scene imagery.
 
+        // Review feedback (PR #222, Devin + Copilot 2026-12-16) — the
+        // seed selector can pick a thought from hours ago (the empirical
+        // case was an 11:51 seed used in a 19:21 outreach, ~7.5h old).
+        // Labelling it "what you're feeling and thinking right now"
+        // presents stale content as current activity and invites
+        // present-tense claims the seed may no longer support. Framed
+        // as "a recent thought you've been sitting with" instead.
         var interior = (input.RecentThought ?? string.Empty).Trim();
         var interiorBlock = string.IsNullOrEmpty(interior)
             ? string.Empty
-            : $"\n\nYour interior state right now (what you're feeling and thinking in this moment):\n{interior}";
+            : $"\n\nA recent thought you've been sitting with:\n{interior}";
 
         var system = $"""
             You are {cs.Name}, about to send a text message to {contact}.
             {contact} didn't ask — you're reaching out on your own.
             It is {now:h:mm tt} on {now:dddd, MMMM d}.
-            Your personality: {traits}.
-            {worldLine}{natureSeed}{interiorBlock}
+            Your personality: {traits}.{interiorBlock}
 
             RULES:
             - Write the single SMS you want {contact} to read right now.

@@ -121,8 +121,48 @@ public class LeanOutreachPromptCommandTests
         var cmd = new LeanOutreachPromptCommand();
         var result = cmd.Build(new LeanOutreachPromptInput(BuildSnapshot(), string.Empty));
 
-        result.System.Should().NotContain("Your interior state right now",
+        result.System.Should().NotContain("A recent thought you've been sitting with",
             "when there is no interior thought to render, the block should not appear as an empty heading");
+    }
+
+    [Fact]
+    public void Build_InteriorBlockFramedAsRecent_NotAsRightNow()
+    {
+        // PR #222 review (Devin + Copilot 2026-12-16): the seed selector
+        // can pick a thought from hours ago. Labelling it "right now"
+        // presents stale content as current — invites present-tense
+        // claims the seed may no longer support.
+        var cmd = new LeanOutreachPromptCommand();
+        var result = cmd.Build(new LeanOutreachPromptInput(BuildSnapshot(), InteriorThought));
+
+        result.System.Should().Contain("A recent thought you've been sitting with",
+            "the interior thought is from the seed pool (possibly hours old); label must reflect that");
+        result.System.Should().NotContain("thinking in this moment",
+            "do not frame potentially stale seed content as present activity");
+        result.System.Should().NotContain("state right now",
+            "do not frame potentially stale seed content as current state");
+    }
+
+    [Fact]
+    public void Build_DoesNotInjectOccupationOrNatureGrounding()
+    {
+        // PR #222 review (Copilot 2026-12-16): the lean outreach prompt
+        // must not inject fixed character substrate (Occupation,
+        // NatureGrounding). Those are identical across every outreach
+        // and recreate the K.3 substrate-cycling pattern.
+        var snapshot = BuildSnapshot(occupation: "bookstore clerk");
+        snapshot.CharacterState.NatureGrounding.Add("the kitchen, the couch, the quiet corner where I read");
+        snapshot.CharacterState.NatureGrounding.Add("Coffee goes cold if you leave it.");
+
+        var cmd = new LeanOutreachPromptCommand();
+        var result = cmd.Build(new LeanOutreachPromptInput(snapshot, InteriorThought));
+
+        result.System.Should().NotContain("bookstore",
+            "Occupation is fixed substrate and must not appear in the lean outreach prompt");
+        result.System.Should().NotContain("kitchen",
+            "NatureGrounding entries are fixed substrate and must not appear in the lean outreach prompt");
+        result.System.Should().NotContain("Coffee goes cold",
+            "NatureGrounding entries are fixed substrate and must not appear in the lean outreach prompt");
     }
 
     [Fact]
