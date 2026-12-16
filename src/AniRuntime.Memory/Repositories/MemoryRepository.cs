@@ -31,8 +31,16 @@ public sealed class MemoryRepository : IMemoryRepository
     public async Task<IReadOnlyList<MemoryEntity>> GetByTypeAsync(
         MemoryType type, int limit, CancellationToken ct = default)
     {
+        // G.0 closeout (PR #216 round 3, 2026-12-16): Validity='valid' filter
+        // added so quarantined records cannot leak into the F-4 arc/person-
+        // trope extractors (or any other consumer that calls GetByTypeAsync
+        // without re-filtering). Missed by the original G.0 sweep in
+        // GetRecentAsync / GetForSemanticSearchAsync (2026-06-11); see
+        // GetRecentAsync for the full rationale.
         return await _db.Memories
-            .Where(m => m.Type == type && m.Tier != DecayTier.Compressed)
+            .Where(m => m.Type == type
+                     && m.Tier != DecayTier.Compressed
+                     && m.Validity == "valid")
             .OrderByDescending(m => m.OccurredAt)
             .Take(limit)
             .ToListAsync(ct);
@@ -41,8 +49,10 @@ public sealed class MemoryRepository : IMemoryRepository
     public async Task<IReadOnlyList<MemoryEntity>> GetByTierAsync(
         DecayTier tier, int limit, CancellationToken ct = default)
     {
+        // G.0 closeout (PR #216 round 3, 2026-12-16): Validity='valid' filter
+        // added; see GetByTypeAsync above.
         return await _db.Memories
-            .Where(m => m.Tier == tier)
+            .Where(m => m.Tier == tier && m.Validity == "valid")
             .OrderByDescending(m => m.OccurredAt)
             .Take(limit)
             .ToListAsync(ct);
@@ -50,8 +60,12 @@ public sealed class MemoryRepository : IMemoryRepository
 
     public async Task<IReadOnlyList<MemoryEntity>> GetAnchoredAsync(CancellationToken ct = default)
     {
+        // G.0 closeout (PR #216 round 3, 2026-12-16): Validity='valid' filter
+        // added; see GetByTypeAsync above. Anchored tier should never carry
+        // quarantined records in practice, but the filter here matches the
+        // repository-wide invariant and guards against operator mistakes.
         return await _db.Memories
-            .Where(m => m.Tier == DecayTier.Anchored)
+            .Where(m => m.Tier == DecayTier.Anchored && m.Validity == "valid")
             .OrderBy(m => m.OccurredAt)
             .ToListAsync(ct);
     }

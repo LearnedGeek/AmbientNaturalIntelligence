@@ -565,11 +565,12 @@ public class ReflectionPhase
                     .ConfigureAwait(false);
 
                 var byId = new Dictionary<Guid, MemoryRecord>();
-                foreach (var r in recentMemories) byId[r.Id] = r;
-                foreach (var r in freshPerceptions)
-                    if (!byId.ContainsKey(r.Id)) byId[r.Id] = r;
-                foreach (var r in freshInnerThoughts)
-                    if (!byId.ContainsKey(r.Id)) byId[r.Id] = r;
+                foreach (var r in recentMemories)
+                    byId[r.Id] = r;
+                foreach (var r in freshPerceptions.Where(r => !byId.ContainsKey(r.Id)))
+                    byId[r.Id] = r;
+                foreach (var r in freshInnerThoughts.Where(r => !byId.ContainsKey(r.Id)))
+                    byId[r.Id] = r;
 
                 extractorRecentPool = byId.Values.ToList();
             }
