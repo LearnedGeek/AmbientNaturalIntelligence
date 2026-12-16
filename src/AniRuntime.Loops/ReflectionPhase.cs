@@ -506,16 +506,27 @@ public class ReflectionPhase
             }
         }
 
-        // Issue #215 (2026-12-15, PR #216) — fetch anchored memories once
-        // for both arc + person-trope extractors. GetDecayEligibleAsync
-        // excludes anchored records (DecayTier.Anchored is protected from
-        // compression), so without this fetch the extractor substrate
-        // never sees foundation memories — anchor-bearing arcs like
-        // "Kathy" would be invisible to the arc generator. Gated on the
-        // expanded-substrate flag + either consumer being enabled; empty
-        // list on failure (fail-open: extractor falls back to InnerThought-
-        // only via the SelectArcExtractorSubstrate dedup).
+        // Issue #215 (2026-12-15, PR #216) — fetch anchored memories + a
+        // fresh recent-record pool for both arc + person-trope extractors.
+        //
+        // GetDecayEligibleAsync (the source for recentMemories) excludes
+        // anchored records AND returns oldest-first by decay-weight. Two
+        // consequences the extractor substrate must correct for:
+        //   (1) foundation memories like "Kathy" are invisible — fetched
+        //       separately via GetAnchoredMemoriesAsync.
+        //   (2) recent perceptions and recent inner thoughts that are NOT
+        //       yet decay-eligible never reach the extractor at all. This
+        //       starves the extractor of current engagement evidence and
+        //       is what PR #216 Copilot review called "expand extractor
+        //       inputs beyond the decay batch." Fix: supplement the decay
+        //       batch with a recent-N fetch per type, union + Id-dedup
+        //       before extractor substrate selection.
+        //
+        // Gated on the expanded-substrate flag + either consumer being
+        // enabled; empty list on failure (fail-open: extractors see only
+        // the decay batch).
         IReadOnlyList<MemoryRecord> anchoredForExtractors = Array.Empty<MemoryRecord>();
+        IReadOnlyList<MemoryRecord> extractorRecentPool = recentMemories;
         var needsAnchors =
             _options.OngoingArcsExtractorSubstrateExpanded
             && ((_options.OngoingArcsEnabled && _arcExtractor is not null)
@@ -535,6 +546,37 @@ public class ReflectionPhase
             {
                 _log.LogWarning(ex,
                     "F4_ARC_EXTRACT anchored-memory fetch failed — extractors run without anchors this cycle");
+            }
+
+            // Fetch recent Perception + InnerThought records outside the
+            // decay batch so newer engagement evidence can crowd out stale
+            // anchors during selection (SelectArcExtractorSubstrate orders
+            // newest-first before truncating to the window).
+            var fetchSize = Math.Max(
+                Math.Max(_options.OngoingArcsReflectionWindow, _options.KnownPeopleReflectionWindow),
+                10) * 2;
+            try
+            {
+                var freshPerceptions = await _search
+                    .GetByTypeAsync(MemoryType.Perception, fetchSize, ct)
+                    .ConfigureAwait(false);
+                var freshInnerThoughts = await _search
+                    .GetByTypeAsync(MemoryType.InnerThought, fetchSize, ct)
+                    .ConfigureAwait(false);
+
+                var byId = new Dictionary<Guid, MemoryRecord>();
+                foreach (var r in recentMemories) byId[r.Id] = r;
+                foreach (var r in freshPerceptions)
+                    if (!byId.ContainsKey(r.Id)) byId[r.Id] = r;
+                foreach (var r in freshInnerThoughts)
+                    if (!byId.ContainsKey(r.Id)) byId[r.Id] = r;
+
+                extractorRecentPool = byId.Values.ToList();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _log.LogWarning(ex,
+                    "F4_ARC_EXTRACT fresh-pool fetch failed — extractors see only the decay batch + anchors");
             }
         }
 
@@ -556,7 +598,7 @@ public class ReflectionPhase
             try
             {
                 arcsMutated = await ApplyArcExtractionAsync(
-                    characterState, recentMemories, anchoredForExtractors, ct).ConfigureAwait(false);
+                    characterState, extractorRecentPool, anchoredForExtractors, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -584,7 +626,7 @@ public class ReflectionPhase
             try
             {
                 peopleMutated = await ApplyPersonTropeExtractionAsync(
-                    characterState, recentMemories, anchoredForExtractors, ct).ConfigureAwait(false);
+                    characterState, extractorRecentPool, anchoredForExtractors, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -773,43 +815,44 @@ public class ReflectionPhase
         // share when window * cap is non-integer — e.g. window=10 cap=0.25
         // → Ceiling=3 (30% of window) violates the 25% cap. Floor keeps the
         // selection at-or-below the configured fraction.
-        var innerThoughtMax = Math.Max(0, (int)Math.Floor(window * cap));
-
-        bool IsWorldExperience(MemoryRecord r) =>
-            r.Type == MemoryType.InnerThought
-            && string.Equals(r.SourceName, SourceNames.WorldExperience, StringComparison.Ordinal);
+        var generatedThoughtMax = Math.Max(0, (int)Math.Floor(window * cap));
 
         // Perceptions: external-world events Ani perceived.
         var perceptions = recentMemories
-            .Where(r => r.Type == MemoryType.Perception);
+            .Where(r => r.Type == MemoryType.Perception
+                     && r.DecayTier != DecayTier.Anchored);
 
         // Anchored seeds (foundation memories). Fetched separately by the
         // caller because GetDecayEligibleAsync excludes anchored records.
-        // Null-safe + filtered to drop anything already classified as
-        // perception upstream — dedup below covers the overlap too.
-        var anchored = (anchoredMemories ?? (IReadOnlyList<MemoryRecord>)Array.Empty<MemoryRecord>())
-            .Where(r => r.Type != MemoryType.Perception);
+        // Keeps every record — including anchored Perception — so anchors
+        // are never dropped; the Id-dedup below covers any overlap if the
+        // record also appears in recentMemories.
+        var anchored = anchoredMemories
+            ?? (IReadOnlyList<MemoryRecord>)Array.Empty<MemoryRecord>();
 
-        // World-experience inner thoughts — distinct from general InnerThought
-        // in the RetrievalOrigin classifier; included uncapped because they
-        // represent Ani engaging with the world, not echoing her own feelings.
-        var worldExperience = recentMemories
-            .Where(IsWorldExperience);
-
-        // Non-world-experience inner thoughts — the amplification path.
-        // Capped at ArcExtractorInnerThoughtShareCap of the window.
-        var innerThoughts = recentMemories
+        // Generated thoughts — both ordinary InnerThought and WorldExperience-
+        // sourced InnerThought — are the amplification path. PR #216 Copilot
+        // review (2026-12-15): WorldExperience inner thoughts are produced by
+        // CognitiveCyclePipeline with active-arcs + known-person-tropes as
+        // inputs, so exempting them from the cap leaves an uncapped
+        // state → generated-thought → extractor → state feedback path. Fold
+        // both into one capped bucket, newest-first.
+        var generatedThoughts = recentMemories
             .Where(r => r.Type == MemoryType.InnerThought
-                     && !IsWorldExperience(r)
                      && r.DecayTier != DecayTier.Anchored)
-            .Take(innerThoughtMax);
+            .OrderByDescending(r => r.OccurredAt)
+            .Take(generatedThoughtMax);
 
+        // Combine, dedup by Id, order newest-first before truncating to the
+        // window. PR #216 Copilot review: old anchors could otherwise fill
+        // every slot before newer world-engagement / perception records were
+        // considered, so current-engagement evidence was being crowded out.
         var seen = new HashSet<Guid>();
         return perceptions
             .Concat(anchored)
-            .Concat(worldExperience)
-            .Concat(innerThoughts)
+            .Concat(generatedThoughts)
             .Where(r => seen.Add(r.Id))
+            .OrderByDescending(r => r.OccurredAt)
             .Take(window)
             .ToList();
     }
@@ -832,28 +875,41 @@ public class ReflectionPhase
 
         var window = Math.Max(1, _options.OngoingArcsReflectionWindow);
         var thoughts = SelectArcExtractorSubstrate(recentMemories, anchoredMemories, window, _options);
-        if (thoughts.Count == 0) return false;
-
-        var existingNames = characterState.OngoingArcs
-            .Select(a => a.Name)
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .ToList();
-
-        var mentions = await _arcExtractor
-            .ExtractAsync(thoughts, existingNames, ct)
-            .ConfigureAwait(false);
-
         var now = DateTimeOffset.UtcNow;
-        var anyChanged = ApplyArcMentions(characterState, mentions, now);
-        var transitioned = ApplyArcStallAndCap(characterState, now,
-            TimeSpan.FromDays(Math.Max(1, _options.OngoingArcsStallDays)),
-            Math.Max(1, _options.OngoingArcsMaxActive));
+        var stallThreshold = TimeSpan.FromDays(Math.Max(1, _options.OngoingArcsStallDays));
+        var maxActive = Math.Max(1, _options.OngoingArcsMaxActive);
+
+        // PR #216 Copilot review (2026-12-15): on empty selection we still
+        // run the stall/cap pass so old arcs transition to Stalled rather
+        // than remaining Active indefinitely and being re-injected every
+        // cycle. Prior short-circuit returned false here before any stall
+        // pass fired, which is especially load-bearing when the configured
+        // cap is zero or the substrate pool is empty — the condition under
+        // which stale arcs are MOST likely to be the problem.
+        var mentionCount = 0;
+        var anyChanged = false;
+        if (thoughts.Count > 0)
+        {
+            var existingNames = characterState.OngoingArcs
+                .Select(a => a.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToList();
+
+            var mentions = await _arcExtractor
+                .ExtractAsync(thoughts, existingNames, ct)
+                .ConfigureAwait(false);
+            mentionCount = mentions.Count;
+
+            anyChanged = ApplyArcMentions(characterState, mentions, now);
+        }
+
+        var transitioned = ApplyArcStallAndCap(characterState, now, stallThreshold, maxActive);
 
         if (anyChanged || transitioned)
         {
             _log.LogInformation(
                 "F4_ARC_EXTRACT mentions={Mentions} active={Active} stalled={Stalled} completed={Completed}",
-                mentions.Count,
+                mentionCount,
                 characterState.OngoingArcs.Count(a => a.Status == ArcStatus.Active),
                 characterState.OngoingArcs.Count(a => a.Status == ArcStatus.Stalled),
                 characterState.OngoingArcs.Count(a => a.Status == ArcStatus.Completed));

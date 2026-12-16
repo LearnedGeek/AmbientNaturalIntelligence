@@ -10,10 +10,13 @@ namespace AniRuntime.Tests;
 // InnerThought-only path preserved for flag-off rollback.
 public class ReflectionPhaseSubstrateSelectionTests
 {
+    private static readonly DateTimeOffset BaseTime = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+
     private static MemoryRecord MakeRecord(
         MemoryType type,
         DecayTier tier = DecayTier.Standard,
-        string? sourceName = null)
+        string? sourceName = null,
+        DateTimeOffset? occurredAt = null)
         => new()
         {
             Id = Guid.NewGuid(),
@@ -21,7 +24,7 @@ public class ReflectionPhaseSubstrateSelectionTests
             DecayTier = tier,
             SourceName = sourceName,
             Content = "test",
-            OccurredAt = DateTimeOffset.UtcNow,
+            OccurredAt = occurredAt ?? BaseTime,
         };
 
     private static AniOptions Options(bool expanded = true, double cap = 0.30)
@@ -70,7 +73,7 @@ public class ReflectionPhaseSubstrateSelectionTests
     }
 
     [Fact]
-    public void Expanded_IncludesPerceptionsAnchorsAndWorldExperience_Uncapped()
+    public void Expanded_IncludesPerceptionsAnchorsAndWorldExperience()
     {
         var pool = new List<MemoryRecord>
         {
@@ -93,9 +96,29 @@ public class ReflectionPhaseSubstrateSelectionTests
     }
 
     [Fact]
-    public void Expanded_CapsNonWorldInnerThoughtShareAtConfiguredFraction()
+    public void Expanded_WorldExperienceCountsTowardCap()
     {
-        // 2 perceptions + 10 non-world inner thoughts. Window 10, cap 0.30 →
+        // PR #216 Copilot finding (2026-12-15): WorldExperience inner
+        // thoughts are produced by CognitiveCyclePipeline with active
+        // arcs + known-person tropes as inputs, so exempting them from
+        // the cap leaves an uncapped feedback path. All InnerThought
+        // records (regardless of SourceName) share one capped bucket.
+        // Window 10, cap 0.30 → floor(3) generated thoughts total.
+        var pool = new List<MemoryRecord>();
+        for (var i = 0; i < 5; i++)
+            pool.Add(MakeRecord(MemoryType.InnerThought, sourceName: SourceNames.WorldExperience));
+        for (var i = 0; i < 5; i++)
+            pool.Add(MakeRecord(MemoryType.InnerThought));
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.30));
+
+        selected.Count(r => r.Type == MemoryType.InnerThought).Should().BeLessThanOrEqualTo(3);
+    }
+
+    [Fact]
+    public void Expanded_CapsGeneratedThoughtShareAtConfiguredFraction()
+    {
+        // 2 perceptions + 10 inner thoughts. Window 10, cap 0.30 →
         // floor(10 * 0.3) = 3 inner thoughts, plus all 2 perceptions.
         var pool = new List<MemoryRecord>();
         pool.Add(MakeRecord(MemoryType.Perception));
@@ -106,9 +129,73 @@ public class ReflectionPhaseSubstrateSelectionTests
 
         var innerThoughtCount = selected
             .Count(r => r.Type == MemoryType.InnerThought
-                     && r.SourceName != SourceNames.WorldExperience
                      && r.DecayTier != DecayTier.Anchored);
         innerThoughtCount.Should().BeLessThanOrEqualTo(3);
+    }
+
+    [Fact]
+    public void Expanded_AnchoredPerception_IsNotDroppedFromAnchorStream()
+    {
+        // PR #216 Copilot finding (2026-12-15): the anchored stream
+        // previously filtered out Perception records, dropping anchored
+        // perceptions entirely. Fix: keep every anchored record and let
+        // Id-dedup handle overlap.
+        var anchors = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Perception, tier: DecayTier.Anchored),
+            MakeRecord(MemoryType.Semantic,   tier: DecayTier.Anchored),
+        };
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(
+            Array.Empty<MemoryRecord>(), anchors, window: 10, Options());
+
+        selected.Should().Contain(r => r.Type == MemoryType.Perception && r.DecayTier == DecayTier.Anchored);
+        selected.Should().Contain(r => r.Type == MemoryType.Semantic   && r.DecayTier == DecayTier.Anchored);
+    }
+
+    [Fact]
+    public void Expanded_OldAnchors_DoNotCrowdOutNewerRecords()
+    {
+        // PR #216 Copilot finding (2026-12-15): ten old anchors must not
+        // fill every slot before newer world / inner / perception records
+        // can be considered. Union is ordered newest-first before the
+        // window truncation.
+        var oldTime = BaseTime.AddDays(-30);
+        var newTime = BaseTime;
+
+        var anchors = Enumerable.Range(0, 10)
+            .Select(_ => MakeRecord(MemoryType.InnerThought, tier: DecayTier.Anchored, occurredAt: oldTime))
+            .ToList();
+        var fresh = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Perception,   occurredAt: newTime),
+            MakeRecord(MemoryType.InnerThought, sourceName: SourceNames.WorldExperience, occurredAt: newTime),
+        };
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(fresh, anchors, window: 5, Options(cap: 0.30));
+
+        selected.Should().Contain(r => r.Type == MemoryType.Perception);
+        selected.Should().Contain(r => r.SourceName == SourceNames.WorldExperience);
+    }
+
+    [Fact]
+    public void Expanded_NewestGeneratedThoughts_WinCapSelection()
+    {
+        // PR #216 Copilot finding (2026-12-15): decay batch arrives
+        // oldest-first; the cap must pick the NEWEST inner thoughts, not
+        // the oldest. Window 10, cap 0.30 → 3 slots, must be the three
+        // most-recent inner thoughts.
+        var pool = Enumerable.Range(0, 10)
+            .Select(i => MakeRecord(MemoryType.InnerThought, occurredAt: BaseTime.AddHours(-i)))
+            .ToList();
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.30));
+
+        var innerThoughts = selected.Where(r => r.Type == MemoryType.InnerThought).ToList();
+        innerThoughts.Should().HaveCount(3);
+        // The three newest offsets are i=0, 1, 2 → OccurredAt 0h, -1h, -2h.
+        var threshold = BaseTime.AddHours(-2.5);
+        innerThoughts.Should().OnlyContain(r => r.OccurredAt > threshold);
     }
 
     [Fact]
