@@ -5,6 +5,7 @@ using AniRuntime.Core.Interfaces;
 using AniRuntime.Core.Models;
 using AniRuntime.Emergence;
 using AniRuntime.LLM;
+using AniRuntime.LLM.Prompts;
 using AniRuntime.Loops.Coreference;
 using LearnedGeek.ML;
 using LearnedGeek.ML.Interfaces;
@@ -213,29 +214,31 @@ public sealed class OutreachPipeline : IOutreachPipeline
 
         // Step 2b: Compose.
         //
-        // Phase K.3 (2026-07-06) — LeanOutreachComposerEnabled flag retired.
-        // The lean path is the only path. The substrate-injecting composer
-        // (OutreachMessagePromptCommand) and its PromptBuilder facade were
-        // deleted under Audit Root B (2026-11-05); nothing in src/ built the
-        // substrate-injecting path for four months before that.
+        // Issue #221 (2026-12-16) — outreach composer speaker-anchor fix.
+        // The prior shape (systemPrompt empty + userMessage=recentThought)
+        // made the model reply TO Ani's first-person interior monologue in
+        // observational second-person voice ("you look so soft in his
+        // hoodie..." on the 2026-12-16 19:21:49 UTC outreach). K.3
+        // (2026-07-06) had removed the substrate-injecting composer to
+        // stop fact-cycling but deleted the ONE place a speaker-anchor
+        // could live. LeanOutreachPromptCommand restores the anchor —
+        // speaker=Ani, addressee=PrimaryContact, speech act=sending an
+        // SMS — and renders recentThought as interior-state context
+        // inside the system prompt rather than as a user turn.
         //
-        // Shape: ChatAsync with an empty system prompt (Modelfile SYSTEM
-        // in effect), snapshot.RecentHistory unchanged, recentThought as
-        // the user turn (the inner-thought seed the model reflects on).
-        // Plain text output — the whole response becomes the outreach
-        // message. The artifact downstream is marked ComposerIsThin=true
-        // so the frontier verifier skips its substrate-based checks
-        // (K.1a semantics).
-        //
-        // Empirical anchor: 2026-06-29 to 2026-07-01 production log —
-        // "your dad's party" appeared in 4/7 outreaches over 3 days,
-        // "bookstore silence" in 5/7. Substrate injection was cycling
-        // the same handful of anchored facts. Removing the injection
-        // lets the fine-tune compose from its own persona instead.
+        // No GroundedFacts, no RelevantMemory, no retrieval slice. The
+        // K.3 insight (fine-tune composes better from its own persona
+        // than from injected substrate) is preserved; only the missing
+        // speech-act anchor is restored. User message is empty so there
+        // is no trailing user-role turn for the model to treat as "reply
+        // to this." See src/AniRuntime.LLM/Prompts/LeanOutreachPromptCommand.cs
+        // and ani-docs/research/ANI-Outreach-Speaker-Anchor-Diagnosis.md.
+        var composePrompt = new LeanOutreachPromptCommand()
+            .Build(new LeanOutreachPromptInput(snapshot, recentThought));
         var leanRaw = await _ollama.ChatAsync(
-            systemPrompt: string.Empty,
+            systemPrompt: composePrompt.System,
             history:      snapshot.RecentHistory,
-            userMessage:  recentThought,
+            userMessage:  composePrompt.User,
             ct:           ct).ConfigureAwait(false);
         _log.LogInformation(
             "K_ROUTE_LEAN_OUTREACH factsCount={FactsCount}",
