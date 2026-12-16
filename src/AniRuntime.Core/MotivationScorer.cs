@@ -51,6 +51,17 @@ public static class MotivationScorer
         => ScoreVector(relationalValence, severity, emotions, worldOriginFraction: 0f).Relatedness;
 
     /// <summary>
+    /// A.0b weight bundle — threaded from AniOptions at the cycle call site.
+    /// Passed to <see cref="ScoreVector"/> so the static method stays free of
+    /// options dependencies.
+    /// </summary>
+    public readonly record struct AutonomyWeights(
+        float BodyRestlessness,
+        float BodyAmbient,
+        float BodyWakefulness,
+        float BodyStateShare);
+
+    /// <summary>
     /// Computes a three-axis motivation vector for a thought.
     ///
     ///   - Relatedness ∈ [0.3, 1.5]: caregiver-directed motivation.
@@ -88,7 +99,10 @@ public static class MotivationScorer
         float relationalValence,
         float severity,
         EmotionalState emotions,
-        float worldOriginFraction)
+        float worldOriginFraction,
+        float selfOriginatedFraction = 0f,
+        bool useInputSourcedAutonomy = false,
+        AutonomyWeights? autonomyWeights = null)
     {
         // ── Shared signals used across axes ────────────────────────────────
         // Distance from neutral valence — high when thought is clearly about
@@ -109,12 +123,41 @@ public static class MotivationScorer
                            + (positiveRelationalImpact * 0.25f);
         var relatedness = 0.3f + (relatednessRaw * 1.2f);
 
-        // ── Autonomy — emotional intensity on non-caregiver subject ────────
-        // High when the thought has emotional weight but is not about the
-        // contact. Near zero when the thought is flat or clearly caregiver-
-        // directed. Mapped [0, 1] → [0, 1.5].
-        var autonomyRaw = severity * valenceNeutrality; // [0, 1]
-        var autonomy = autonomyRaw * 1.5f;
+        // ── Autonomy ───────────────────────────────────────────────────────
+        float autonomy;
+        if (useInputSourcedAutonomy)
+        {
+            // Life Engine A.0b: input-sourced autonomy from body-state +
+            // self-originated retrieval share. Decoupled from thought-content
+            // judgments — rises when Ani's body/perception stream has its own
+            // pull OR when retrieval is substrate-balanced away from caregiver.
+            var w = autonomyWeights ?? new AutonomyWeights(
+                BodyRestlessness: 0.40f,
+                BodyAmbient:      0.30f,
+                BodyWakefulness:  0.30f,
+                BodyStateShare:   0.50f);
+
+            var wakefulness   = 1f - Math.Clamp(emotions.Tiredness, 0f, 1f);
+            var bodyDrive     = Math.Clamp(
+                  (Math.Clamp(emotions.Restlessness, 0f, 1f)     * w.BodyRestlessness)
+                + (Math.Clamp(emotions.AmbientBodySense, 0f, 1f) * w.BodyAmbient)
+                + (wakefulness                                   * w.BodyWakefulness),
+                  0f, 1f);
+            var substrateDrive = Math.Clamp(selfOriginatedFraction, 0f, 1f);
+
+            var bodyShare = Math.Clamp(w.BodyStateShare, 0f, 1f);
+            var autonomyRaw = (bodyDrive * bodyShare) + (substrateDrive * (1f - bodyShare));
+            autonomy = autonomyRaw * 1.5f;
+        }
+        else
+        {
+            // Legacy formula — severity × valenceNeutrality × 1.5.
+            // Known construction defect: anticorrelated with Relatedness by
+            // construction (both derived from the same scalar). Kept for
+            // flag-off rollback; see A.0b branch above.
+            var autonomyRaw = severity * valenceNeutrality; // [0, 1]
+            autonomy = autonomyRaw * 1.5f;
+        }
 
         // ── Competence — presence of World-origin substrate in retrieval ───
         // Proportional to the fraction of the retrieval pool classified as

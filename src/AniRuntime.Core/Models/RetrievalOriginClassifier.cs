@@ -82,4 +82,41 @@ public static class RetrievalOriginClassifier
     /// </summary>
     public static bool IsOwnOutput(RetrievalOrigin origin) =>
         origin == RetrievalOrigin.OwnOutput;
+
+    /// <summary>
+    /// Compute the origin histogram across the FULL retrieval pool for a
+    /// single cycle — union of semantic-search results, recent memory,
+    /// grounded facts, interior context, and anchored memories. This is the
+    /// same pool shape <c>ContextBuilder.LogRetrievalOriginDistribution</c>
+    /// has used since Layer 1 Phase 1a; extracted here (2026-12-15, PR #213)
+    /// so Life Engine A.0b's autonomy fraction and the logging path share
+    /// one computation and cannot drift. Null lists are treated as empty.
+    /// </summary>
+    public static IReadOnlyDictionary<RetrievalOrigin, int> ComputeFullPoolHistogram(
+        IReadOnlyList<MemoryRecord>? relevantMemory,
+        IReadOnlyList<MemoryRecord>? recentMemory,
+        IReadOnlyList<MemoryRecord>? groundedFacts,
+        IReadOnlyList<MemoryRecord>? interiorContext,
+        IReadOnlyList<MemoryRecord>? anchoredMemories)
+    {
+        var histogram = new Dictionary<RetrievalOrigin, int>();
+        AddPool(histogram, relevantMemory);
+        AddPool(histogram, recentMemory);
+        AddPool(histogram, groundedFacts);
+        AddPool(histogram, interiorContext);
+        AddPool(histogram, anchoredMemories);
+        return histogram;
+    }
+
+    private static void AddPool(
+        Dictionary<RetrievalOrigin, int> histogram,
+        IReadOnlyList<MemoryRecord>? pool)
+    {
+        if (pool is null) return;
+        for (var i = 0; i < pool.Count; i++)
+        {
+            var origin = Classify(pool[i]);
+            histogram[origin] = histogram.GetValueOrDefault(origin) + 1;
+        }
+    }
 }

@@ -566,6 +566,24 @@ public class AniOptions
     public double InteroceptiveAmbientWeatherPenalty       { get; set; } = 0.25;  // added when threshold crossed
     public double InteroceptiveAmbientLateNightBoost       { get; set; } = 0.20;  // added during late-night hours (heavy-body sense)
 
+    // Life Engine A.0b (2026-12-15, Issue #212) — autonomy formula redefinition.
+    // When ON, autonomy derives from input-sourced signals (interoceptive body-
+    // state + share of self-originated retrieval) rather than the legacy
+    // severity × valenceNeutrality formula that Opus 5.5 review characterized
+    // as "complement of a judgment on the attractor's own locked output."
+    // Pair with the MotivationEmphasis.Select normalization fix (always on,
+    // not flag-gated) that strips Relatedness's 0.3 head-start before margin
+    // comparison. See spec/ANI-Life-Engine-Design.md §6 Candidate A.0b.
+    public bool InputSourcedAutonomyEnabled { get; set; } = true;
+
+    // A.0b weights for body-state components (sum ≤ 1.0 before combining with substrate drive).
+    public double AutonomyBodyRestlessnessWeight { get; set; } = 0.40;
+    public double AutonomyBodyAmbientWeight      { get; set; } = 0.30;
+    public double AutonomyBodyWakefulnessWeight  { get; set; } = 0.30;  // applied to (1 - Tiredness)
+
+    // A.0b split between body-state drive and self-originated-substrate drive.
+    public double AutonomyBodyStateShare         { get; set; } = 0.50;  // remainder → substrate share
+
     // Feature 14: Bidirectional confidence gate — inbound claim verification
     public bool   ClaimVerificationEnabled       { get; set; } = true;
     public double ClaimVerificationThreshold     { get; set; } = 0.4;  // below this → needs verification
