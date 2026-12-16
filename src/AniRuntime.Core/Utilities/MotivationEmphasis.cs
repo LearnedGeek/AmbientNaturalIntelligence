@@ -35,16 +35,25 @@ public static class MotivationEmphasis
     /// contract (no thought fully ignored). In the margin-based dominance
     /// comparison here, that floor silently handed Relatedness a 0.3
     /// head start, biasing <see cref="MotivationEmphasis"/> selection toward
-    /// Relatedness even when Autonomy/Competence signals were real. Strip
-    /// the floor before comparing. Unconditional — this is a bugfix, not a
-    /// formula change; it ships regardless of
-    /// <c>AniOptions.InputSourcedAutonomyEnabled</c>.
+    /// Relatedness even when Autonomy/Competence signals were real.
+    ///
+    /// Strip the floor AND rescale the stripped span [0, 1.2] back up to
+    /// [0, 1.5] so all three axes share the same dynamic range before the
+    /// margin test (Copilot PR #213 review follow-up — raw floor-strip alone
+    /// still left Relatedness compressed into [0, 1.2] while Autonomy and
+    /// Competence sat in [0, 1.5], introducing a reverse bias where maximal
+    /// relatedness vs maximal autonomy incorrectly selected autonomy).
+    ///
+    /// Unconditional — this is a bugfix, not a formula change; it ships
+    /// regardless of <c>AniOptions.InputSourcedAutonomyEnabled</c>.
     /// </summary>
+    private const float RelatednessFloorStripRescale = 1.5f / 1.2f; // = 1.25
+
     public static string Select(MotivationVector? vector)
     {
         if (vector is not { } v) return Balanced;
 
-        var r = Math.Max(0f, v.Relatedness - 0.3f);
+        var r = Math.Max(0f, (v.Relatedness - 0.3f) * RelatednessFloorStripRescale);
         var a = v.Autonomy;
         var c = v.Competence;
 

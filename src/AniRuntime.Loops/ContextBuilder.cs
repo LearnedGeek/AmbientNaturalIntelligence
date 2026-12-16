@@ -273,56 +273,69 @@ public class ContextBuilder
     private void LogRetrievalOriginDistribution(
         RetrievalContextResult retrieval, EpistemicContextResult epistemic)
     {
-        if (!_aniOptions.RetrievalOriginLoggingEnabled) return;
+        // Life Engine A.0b (2026-12-15, PR #213) — tracker.RecordCycle moved
+        // out of the logging-flag gate so the autonomy formula's self-
+        // originated fraction stays live whether or not the pretty-log line
+        // is enabled. Histogram now computed via the shared helper so the
+        // pool shape matches the autonomy consumer in CognitiveCyclePipeline.
+        var histogram = RetrievalOriginClassifier.ComputeFullPoolHistogram(
+            retrieval.RelevantMemory,
+            retrieval.RecentMemory,
+            epistemic.GroundedFacts,
+            epistemic.InteriorContext,
+            retrieval.AnchoredMemories);
 
-        var pool = new List<MemoryRecord>();
-        pool.AddRange(retrieval.RelevantMemory);
-        pool.AddRange(retrieval.RecentMemory);
-        pool.AddRange(epistemic.GroundedFacts);
-        pool.AddRange(epistemic.InteriorContext);
-        pool.AddRange(retrieval.AnchoredMemories);
+        var poolTotal = 0;
+        foreach (var kv in histogram) poolTotal += kv.Value;
 
-        if (pool.Count > 0)
+        if (poolTotal > 0)
         {
-            var histogram = pool
-                .Select(RetrievalOriginClassifier.Classify)
-                .GroupBy(o => o)
-                .ToDictionary(g => g.Key, g => g.Count());
-
-            _log.LogInformation(
-                "Retrieval origin distribution (pool={Total}): caregiver={Caregiver} own-output={OwnOutput} world={World} external={External} anchored={Anchored} unknown={Unknown}",
-                pool.Count,
-                histogram.GetValueOrDefault(RetrievalOrigin.Caregiver, 0),
-                histogram.GetValueOrDefault(RetrievalOrigin.OwnOutput, 0),
-                histogram.GetValueOrDefault(RetrievalOrigin.World,     0),
-                histogram.GetValueOrDefault(RetrievalOrigin.External,  0),
-                histogram.GetValueOrDefault(RetrievalOrigin.Anchored,  0),
-                histogram.GetValueOrDefault(RetrievalOrigin.Unknown,   0));
-
-            // Phase 1d: feed the rolling-window tracker consumed by the
-            // RetrievalSelfDominancePerceptionSource. Tracker is optional so
-            // tests without DI wiring still construct ContextBuilder.
             _originTracker?.RecordCycle(histogram);
+
+            if (_aniOptions.RetrievalOriginLoggingEnabled)
+            {
+                _log.LogInformation(
+                    "Retrieval origin distribution (pool={Total}): caregiver={Caregiver} own-output={OwnOutput} world={World} external={External} anchored={Anchored} unknown={Unknown}",
+                    poolTotal,
+                    histogram.GetValueOrDefault(RetrievalOrigin.Caregiver, 0),
+                    histogram.GetValueOrDefault(RetrievalOrigin.OwnOutput, 0),
+                    histogram.GetValueOrDefault(RetrievalOrigin.World,     0),
+                    histogram.GetValueOrDefault(RetrievalOrigin.External,  0),
+                    histogram.GetValueOrDefault(RetrievalOrigin.Anchored,  0),
+                    histogram.GetValueOrDefault(RetrievalOrigin.Unknown,   0));
+            }
         }
+
+        if (!_aniOptions.RetrievalOriginLoggingEnabled) return;
 
         // Theme J Phase J.0 (Apr 24, 2026): temporal attribution of retrieved
         // memories. Logs the top-N memories with their temporal distance so
         // the before picture is measurable. J.3 adds temporal rendering to
         // prompts.
-        if (_aniOptions.GuardRefactorBaselineLoggingEnabled && pool.Count > 0)
+        if (_aniOptions.GuardRefactorBaselineLoggingEnabled)
         {
-            var now  = DateTimeOffset.UtcNow;
-            var topN = pool.Take(5).ToList();
-            for (var i = 0; i < topN.Count; i++)
+            var pool = new List<MemoryRecord>();
+            pool.AddRange(retrieval.RelevantMemory);
+            pool.AddRange(retrieval.RecentMemory);
+            pool.AddRange(epistemic.GroundedFacts);
+            pool.AddRange(epistemic.InteriorContext);
+            pool.AddRange(retrieval.AnchoredMemories);
+
+            if (pool.Count > 0)
             {
-                var m       = topN[i];
-                var age     = now - m.OccurredAt;
-                var preview = m.Content.Length > 80
-                    ? m.Content[..80].Replace('\n', ' ')
-                    : m.Content.Replace('\n', ' ');
-                _log.LogInformation(
-                    "J0_RETRIEVAL_TEMPORAL rank={Rank} ageHours={Age:F1} type={Type} preview={Preview}",
-                    i, age.TotalHours, m.Type, preview);
+                var now  = DateTimeOffset.UtcNow;
+                var topN = pool.Take(5).ToList();
+                for (var i = 0; i < topN.Count; i++)
+                {
+                    var m       = topN[i];
+                    var age     = now - m.OccurredAt;
+                    var preview = m.Content.Length > 80
+                        ? m.Content[..80].Replace('\n', ' ')
+                        : m.Content.Replace('\n', ' ');
+                    _log.LogInformation(
+                        "J0_RETRIEVAL_TEMPORAL rank={Rank} ageHours={Age:F1} type={Type} preview={Preview}",
+                        i, age.TotalHours, m.Type, preview);
+                }
             }
         }
     }

@@ -623,20 +623,32 @@ public class CognitiveCyclePipeline : ICognitiveCyclePipeline
         // (Ani's own prior cognition or her foundation seeds). This is the
         // "share of self-originated perception" from §8 Decision 2 — the
         // input-sourced autonomy signal paired with interoceptive body-state.
-        var worldOriginFraction        = 0f;
-        var selfOriginatedFraction     = 0f;
-        if (snapshot.RelevantMemory.Count > 0)
+        //
+        // Full-pool histogram via the shared helper (PR #213 review fix):
+        // unions semantic-search results with recent memory, grounded facts,
+        // interior context, and anchored memories so the fraction matches
+        // the shape ContextBuilder.LogRetrievalOriginDistribution has used
+        // since Layer 1 Phase 1a. Using only RelevantMemory systematically
+        // under-weighted anchors and interior context — the exact sources
+        // that should raise the self-originated share.
+        var originHistogram = RetrievalOriginClassifier.ComputeFullPoolHistogram(
+            snapshot.RelevantMemory,
+            snapshot.RecentMemory,
+            snapshot.GroundedFacts,
+            snapshot.InteriorContext,
+            snapshot.AnchoredMemories);
+        var originTotal = 0;
+        foreach (var kv in originHistogram) originTotal += kv.Value;
+
+        var worldOriginFraction    = 0f;
+        var selfOriginatedFraction = 0f;
+        if (originTotal > 0)
         {
-            var worldCount   = 0;
-            var selfOrigCount = 0;
-            for (var i = 0; i < snapshot.RelevantMemory.Count; i++)
-            {
-                var origin = RetrievalOriginClassifier.Classify(snapshot.RelevantMemory[i]);
-                if (origin == RetrievalOrigin.World) worldCount++;
-                if (origin == RetrievalOrigin.OwnOutput || origin == RetrievalOrigin.Anchored) selfOrigCount++;
-            }
-            worldOriginFraction    = worldCount    / (float)snapshot.RelevantMemory.Count;
-            selfOriginatedFraction = selfOrigCount / (float)snapshot.RelevantMemory.Count;
+            var worldCount    = originHistogram.GetValueOrDefault(RetrievalOrigin.World,     0);
+            var ownOutputCount = originHistogram.GetValueOrDefault(RetrievalOrigin.OwnOutput, 0);
+            var anchoredCount  = originHistogram.GetValueOrDefault(RetrievalOrigin.Anchored,  0);
+            worldOriginFraction    = worldCount                                 / (float)originTotal;
+            selfOriginatedFraction = (ownOutputCount + anchoredCount)           / (float)originTotal;
         }
 
         var autonomyWeights = new MotivationScorer.AutonomyWeights(
