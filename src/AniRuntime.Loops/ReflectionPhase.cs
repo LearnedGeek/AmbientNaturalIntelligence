@@ -700,6 +700,85 @@ public class ReflectionPhase
     }
 
     /// <summary>
+    /// Issue #215 (A.1.5 Channel 5 fix, 2026-12-15) — selects the substrate
+    /// the arc + person-trope extractors see. Legacy behavior (flag OFF):
+    /// InnerThought-only, taking the trailing window. Expanded behavior
+    /// (flag ON): union of perceptions + anchored seeds + world-experience
+    /// records + a capped share of non-world-experience InnerThought,
+    /// deduped by Id, taking the first <paramref name="window"/> records.
+    ///
+    /// The cap on InnerThought share throttles the arc-generator feedback
+    /// loop identified by Opus §8 Decision 6 — arcs no longer emerge
+    /// exclusively from Ani's own prior cognition — without severing the
+    /// narrative signal entirely (she still needs some of her own reflection
+    /// as grounding for multi-week thread detection).
+    ///
+    /// Internal so tests pin the composition under various mixes without
+    /// an LLM hop.
+    /// </summary>
+    internal static IReadOnlyList<MemoryRecord> SelectArcExtractorSubstrate(
+        IReadOnlyList<MemoryRecord> recentMemories,
+        int window,
+        AniOptions options)
+    {
+        if (!options.OngoingArcsExtractorSubstrateExpanded)
+        {
+            return recentMemories
+                .Where(r => r.Type == MemoryType.InnerThought)
+                .Take(window)
+                .ToList();
+        }
+
+        var cap = Math.Clamp(options.ArcExtractorInnerThoughtShareCap, 0.0, 1.0);
+        var innerThoughtMax = Math.Max(0, (int)Math.Ceiling(window * cap));
+
+        bool IsWorldExperience(MemoryRecord r) =>
+            r.Type == MemoryType.InnerThought
+            && string.Equals(r.SourceName, SourceNames.WorldExperience, StringComparison.Ordinal);
+
+        // Perceptions: external-world events Ani perceived.
+        var perceptions = recentMemories
+            .Where(r => r.Type == MemoryType.Perception);
+
+        // Anchored seeds (foundation memories), excluding anything already
+        // classified as perception above — anchored takes precedence per
+        // RetrievalOrigin precedence rules, but dedup covers the overlap.
+        var anchored = recentMemories
+            .Where(r => r.DecayTier == DecayTier.Anchored
+                     && r.Type != MemoryType.Perception);
+
+        // World-experience inner thoughts — distinct from general InnerThought
+        // in the RetrievalOrigin classifier; included uncapped because they
+        // represent Ani engaging with the world, not echoing her own feelings.
+        var worldExperience = recentMemories
+            .Where(IsWorldExperience);
+
+        // Non-world-experience inner thoughts — the amplification path.
+        // Capped at ArcExtractorInnerThoughtShareCap of the window.
+        var innerThoughts = recentMemories
+            .Where(r => r.Type == MemoryType.InnerThought
+                     && !IsWorldExperience(r)
+                     && r.DecayTier != DecayTier.Anchored)
+            .Take(innerThoughtMax);
+
+        var combined = new List<MemoryRecord>(window);
+        var seen = new HashSet<Guid>();
+        foreach (var record in perceptions
+                    .Concat(anchored)
+                    .Concat(worldExperience)
+                    .Concat(innerThoughts))
+        {
+            if (seen.Add(record.Id))
+            {
+                combined.Add(record);
+                if (combined.Count >= window) break;
+            }
+        }
+
+        return combined;
+    }
+
+    /// <summary>
     /// F-4 Phase 7 (2026-10-23) — runs the arc extractor over
     /// <paramref name="recentMemories"/>, applies each mention to
     /// <paramref name="characterState"/>'s <see cref="CharacterStateDoc.OngoingArcs"/>
@@ -715,10 +794,7 @@ public class ReflectionPhase
         if (_arcExtractor is null) return false;
 
         var window = Math.Max(1, _options.OngoingArcsReflectionWindow);
-        var thoughts = recentMemories
-            .Where(r => r.Type == MemoryType.InnerThought)
-            .Take(window)
-            .ToList();
+        var thoughts = SelectArcExtractorSubstrate(recentMemories, window, _options);
         if (thoughts.Count == 0) return false;
 
         var existingNames = characterState.OngoingArcs
@@ -816,10 +892,7 @@ public class ReflectionPhase
         if (_personTropeExtractor is null) return false;
 
         var window = Math.Max(1, _options.KnownPeopleReflectionWindow);
-        var thoughts = recentMemories
-            .Where(r => r.Type == MemoryType.InnerThought)
-            .Take(window)
-            .ToList();
+        var thoughts = SelectArcExtractorSubstrate(recentMemories, window, _options);
         if (thoughts.Count == 0) return false;
 
         var canonicalCast = BuildCanonicalCast(characterState);
