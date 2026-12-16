@@ -40,17 +40,24 @@ public interface IPersonTropeExtractor
     /// to the extractor and from the caller-side allowlist, since Phase 6
     /// is explicitly non-Mark relationships.
     /// </param>
-    /// <param name="existingPeopleNames">
-    /// Names already present in <c>KnownPeople</c>. Lets the extractor
-    /// prefer an existing slot name over minting a casing variant
-    /// ("Lila" vs "lila"). Case-insensitive match on the caller side.
+    /// <param name="existingPersonTropes">
+    /// Snapshot of <c>KnownPeople</c> at reflection time: canonical name →
+    /// their currently-stored <c>SharedTropes</c>. Serves two purposes:
+    /// (1) lets the extractor prefer an existing slot name over minting a
+    /// casing variant ("Lila" vs "lila"), (2) shows the model what tropes
+    /// already exist so a confirmation can emit the stored string verbatim
+    /// rather than a slight paraphrase that would create duplicate slots.
+    /// PR #216 Devin review round 3 (2026-12-16): without this, the
+    /// extractor can't distinguish confirming an existing pattern from
+    /// introducing a new one, which is load-bearing for the
+    /// [PERCEPT]/[MEMORY]-can-confirm-not-introduce rule.
     /// </param>
     Task<IReadOnlyList<PersonTrope>> ExtractAsync(
-        IReadOnlyList<MemoryRecord> recentThoughts,
-        IReadOnlyList<string>       canonicalCast,
-        string                      primaryContactName,
-        IReadOnlyList<string>       existingPeopleNames,
-        CancellationToken           ct);
+        IReadOnlyList<MemoryRecord>                        recentThoughts,
+        IReadOnlyList<string>                              canonicalCast,
+        string                                             primaryContactName,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> existingPersonTropes,
+        CancellationToken                                  ct);
 }
 
 /// <summary>

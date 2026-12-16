@@ -842,19 +842,38 @@ public class ReflectionPhase
             .Where(r => r.Type == MemoryType.InnerThought
                      && r.DecayTier != DecayTier.Anchored)
             .OrderByDescending(r => r.OccurredAt)
-            .Take(generatedThoughtMax);
+            .Take(generatedThoughtMax)
+            .ToList();
 
-        // Combine, dedup by Id, order newest-first before truncating to the
-        // window. PR #216 Copilot review: old anchors could otherwise fill
-        // every slot before newer world-engagement / perception records were
-        // considered, so current-engagement evidence was being crowded out.
+        // PR #216 Devin review round 3 (2026-12-16): split-fill, not union-
+        // then-truncate. The arc extractor's own prompt requires INNER / WORLD
+        // evidence to establish that an arc belongs to Ani — [PERCEPT] and
+        // [ANCHOR] alone are insufficient. If we union everything, sort by
+        // recency, and take the window, a full fresh-pool of perceptions can
+        // crowd out every generated thought (the fresh-pool fetch supplies
+        // up to 2 * window perceptions; generated thoughts are typically
+        // older), leaving the extractor with no ownership evidence. Reserve
+        // generated-thought slots up front, then fill the rest with
+        // perceptions + anchors by recency. generatedThoughtMax remains the
+        // hard cap (closes the state-feedback loop from round 2 F3); with
+        // both perceptions and generated thoughts in the pool the floor
+        // equals the cap.
+        var genCount = generatedThoughts.Count;
+        var otherTake = Math.Max(0, window - genCount);
+
         var seen = new HashSet<Guid>();
-        return perceptions
+        foreach (var r in generatedThoughts)
+            seen.Add(r.Id);
+
+        var otherSelected = perceptions
             .Concat(anchored)
-            .Concat(generatedThoughts)
-            .Where(r => seen.Add(r.Id))
             .OrderByDescending(r => r.OccurredAt)
-            .Take(window)
+            .Where(r => seen.Add(r.Id))
+            .Take(otherTake);
+
+        return generatedThoughts
+            .Concat(otherSelected)
+            .OrderByDescending(r => r.OccurredAt)
             .ToList();
     }
 
@@ -993,12 +1012,18 @@ public class ReflectionPhase
         var canonicalCast = BuildCanonicalCast(characterState);
         if (canonicalCast.Count == 0) return false;
 
-        var existingNames = characterState.KnownPeople.Keys
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .ToList();
+        // PR #216 Devin review round 3 (2026-12-16): pass a snapshot of
+        // KnownPeople tropes (not just the names) so the extractor can
+        // distinguish confirming an existing pattern from introducing a
+        // new one. See IPersonTropeExtractor.ExtractAsync for rationale.
+        var existingTropes = characterState.KnownPeople
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value is not null)
+            .ToDictionary(
+                kv => kv.Key,
+                kv => (IReadOnlyList<string>)(kv.Value.SharedTropes?.ToList() ?? new List<string>()));
 
         var tropes = await _personTropeExtractor
-            .ExtractAsync(thoughts, canonicalCast, characterState.PrimaryContactName ?? string.Empty, existingNames, ct)
+            .ExtractAsync(thoughts, canonicalCast, characterState.PrimaryContactName ?? string.Empty, existingTropes, ct)
             .ConfigureAwait(false);
 
         var changed = ApplyPersonTropes(

@@ -38,11 +38,11 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
     }
 
     public async Task<IReadOnlyList<PersonTrope>> ExtractAsync(
-        IReadOnlyList<MemoryRecord> recentThoughts,
-        IReadOnlyList<string>       canonicalCast,
-        string                      primaryContactName,
-        IReadOnlyList<string>       existingPeopleNames,
-        CancellationToken           ct)
+        IReadOnlyList<MemoryRecord>                        recentThoughts,
+        IReadOnlyList<string>                              canonicalCast,
+        string                                             primaryContactName,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> existingPersonTropes,
+        CancellationToken                                  ct)
     {
         if (recentThoughts is null || recentThoughts.Count == 0)
             return Array.Empty<PersonTrope>();
@@ -60,7 +60,7 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
                 model:        model,
                 systemPrompt: SystemPrompt,
                 history:      Array.Empty<ChatMessage>(),
-                userMessage:  BuildUserPrompt(recentThoughts, canonicalCast, primaryContactName, existingPeopleNames),
+                userMessage:  BuildUserPrompt(recentThoughts, canonicalCast, primaryContactName, existingPersonTropes),
                 ct:           ct,
                 keepAlive:    "0")
                 .ConfigureAwait(false);
@@ -158,7 +158,9 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         Incorrect trope: "Lila texted Mark yesterday about her trip" (that's an event)
         Incorrect trope: "the customer at the shop" (not canonical cast)
 
-        Entry kind guidance: [INNER]/[WORLD] are her lived substrate — strongest trope evidence. [ANCHOR] is foundation lore — emit a trope only when the anchor describes a general pattern, not a one-off event. [PERCEPT]/[MEMORY] can confirm an existing trope but should not alone invent a new one.
+        Entry kind guidance: [INNER]/[WORLD] are her lived substrate — strongest trope evidence. [ANCHOR] is foundation lore — emit a trope only when the anchor describes a general pattern, not a one-off event. [PERCEPT]/[MEMORY] can CONFIRM a stored trope (list shown below under ALREADY TRACKED) but should not ALONE invent a new one — a [PERCEPT] that matches a stored pattern re-emits that stored pattern verbatim; a [PERCEPT] that would introduce a brand-new pattern not already stored should be dropped unless an [INNER] or [WORLD] entry supports it.
+
+        When confirming an existing pattern, emit the stored trope text VERBATIM so slots don't accrue near-duplicate phrasings. When adding a genuinely new pattern, emit the new wording.
 
         Prefer an existing tracked name (case-insensitive) over a casing variant.
 
@@ -169,10 +171,10 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         """;
 
     private static string BuildUserPrompt(
-        IReadOnlyList<MemoryRecord> thoughts,
-        IReadOnlyList<string>       canonicalCast,
-        string                      primaryContactName,
-        IReadOnlyList<string>       existingPeopleNames)
+        IReadOnlyList<MemoryRecord>                        thoughts,
+        IReadOnlyList<string>                              canonicalCast,
+        string                                             primaryContactName,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> existingPersonTropes)
     {
         var sb = new StringBuilder();
         sb.AppendLine("CANONICAL CAST (only extract people found here):");
@@ -187,15 +189,29 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
             sb.AppendLine();
         }
 
-        sb.AppendLine("ALREADY TRACKED (prefer these spellings on match):");
-        if (existingPeopleNames is null || existingPeopleNames.Count == 0)
+        // PR #216 Devin review round 3 (2026-12-16): render stored tropes
+        // alongside tracked names so the model can CONFIRM an existing
+        // pattern verbatim rather than paraphrase it into a new slot.
+        sb.AppendLine("ALREADY TRACKED (prefer these spellings on match; emit stored trope VERBATIM on confirmation):");
+        if (existingPersonTropes is null || existingPersonTropes.Count == 0)
         {
             sb.AppendLine("  (none yet)");
         }
         else
         {
-            foreach (var n in existingPeopleNames)
-                sb.AppendLine($"  - {n}");
+            foreach (var kv in existingPersonTropes)
+            {
+                if (kv.Value is null || kv.Value.Count == 0)
+                {
+                    sb.AppendLine($"  - {kv.Key} (no tropes yet)");
+                }
+                else
+                {
+                    sb.AppendLine($"  - {kv.Key}:");
+                    foreach (var trope in kv.Value)
+                        sb.AppendLine($"      · {trope}");
+                }
+            }
         }
         sb.AppendLine();
 

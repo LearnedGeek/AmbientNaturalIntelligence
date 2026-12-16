@@ -199,6 +199,36 @@ public class ReflectionPhaseSubstrateSelectionTests
     }
 
     [Fact]
+    public void Expanded_OwnershipEvidence_SurvivesPerceptionFlood()
+    {
+        // PR #216 Devin finding D1 (Dec 16 2026): fresh-pool fetch can supply
+        // up to 2 * window newer perceptions. Union-then-truncate by recency
+        // would zero out generated thoughts. The arc extractor's prompt
+        // requires [INNER]/[WORLD] evidence to establish Ani's ownership,
+        // so an empty generated bucket starves it. Split-fill reserves the
+        // generated-thought slots up front before filling the rest by
+        // recency.
+        var newTime = BaseTime;
+        var oldTime = BaseTime.AddHours(-24);
+
+        var pool = new List<MemoryRecord>();
+        for (var i = 0; i < 20; i++)
+            pool.Add(MakeRecord(MemoryType.Perception, occurredAt: newTime.AddMinutes(-i)));
+        pool.Add(MakeRecord(MemoryType.InnerThought, occurredAt: oldTime));
+        pool.Add(MakeRecord(MemoryType.InnerThought, occurredAt: oldTime.AddMinutes(-1)));
+        pool.Add(MakeRecord(MemoryType.InnerThought, occurredAt: oldTime.AddMinutes(-2)));
+
+        // Window 10, cap 0.30 → floor(3) generated-thought slots. All 3 old
+        // inner thoughts survive even when 20 newer perceptions compete; the
+        // remaining 7 slots go to the newest perceptions.
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.30));
+
+        selected.Count(r => r.Type == MemoryType.InnerThought).Should().Be(3);
+        selected.Count(r => r.Type == MemoryType.Perception).Should().Be(7);
+        selected.Should().HaveCount(10);
+    }
+
+    [Fact]
     public void Expanded_FloorCap_DoesNotExceedConfiguredFraction()
     {
         // Issue #215 Devin finding (Dec 15 2026): the original Math.Ceiling
