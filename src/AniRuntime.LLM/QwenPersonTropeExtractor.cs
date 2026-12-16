@@ -38,11 +38,11 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
     }
 
     public async Task<IReadOnlyList<PersonTrope>> ExtractAsync(
-        IReadOnlyList<MemoryRecord> recentThoughts,
-        IReadOnlyList<string>       canonicalCast,
-        string                      primaryContactName,
-        IReadOnlyList<string>       existingPeopleNames,
-        CancellationToken           ct)
+        IReadOnlyList<MemoryRecord>                        recentThoughts,
+        IReadOnlyList<string>                              canonicalCast,
+        string                                             primaryContactName,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> existingPersonTropes,
+        CancellationToken                                  ct)
     {
         if (recentThoughts is null || recentThoughts.Count == 0)
             return Array.Empty<PersonTrope>();
@@ -60,7 +60,7 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
                 model:        model,
                 systemPrompt: SystemPrompt,
                 history:      Array.Empty<ChatMessage>(),
-                userMessage:  BuildUserPrompt(recentThoughts, canonicalCast, primaryContactName, existingPeopleNames),
+                userMessage:  BuildUserPrompt(recentThoughts, canonicalCast, primaryContactName, existingPersonTropes),
                 ct:           ct,
                 keepAlive:    "0")
                 .ConfigureAwait(false);
@@ -142,9 +142,14 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
     private const string SystemPrompt = """
         You are a shared-trope extractor.
 
-        INPUT: a short list of someone's recent inner thoughts, the canonical cast of people in her world, the primary contact's name to EXCLUDE, and names of people already tracked.
+        INPUT: a short list of someone's recent SUBSTRATE — a mix of kinds — the canonical cast of people in her world, the primary contact's name to EXCLUDE, and names of people already tracked. Each substrate entry is tagged with its kind:
+          - [INNER]   her own inner thought / reflection
+          - [WORLD]   her own engagement with the world
+          - [ANCHOR]  a foundation memory that anchors her identity
+          - [PERCEPT] an external event she perceived
+          - [MEMORY]  a prior semantic/episodic record
 
-        TASK: for each thought, identify if it mentions anyone from the canonical cast. For each match, emit {name, trope} where:
+        TASK: for each entry, identify if it mentions anyone from the canonical cast. For each match, emit {name, trope} where:
           - "name" is a canonical name drawn from the canonical cast (never a name not in the cast; never the primary contact).
           - "trope" is a short general PATTERN about this person — a trait, a care, a repeated behavior. NEVER a specific event.
 
@@ -152,6 +157,10 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         Correct trope: "Dominus is comforting when thunder scares her"
         Incorrect trope: "Lila texted Mark yesterday about her trip" (that's an event)
         Incorrect trope: "the customer at the shop" (not canonical cast)
+
+        Entry kind guidance: [INNER]/[WORLD] are her lived substrate — strongest trope evidence. [ANCHOR] is foundation lore — emit a trope only when the anchor describes a general pattern, not a one-off event. [PERCEPT]/[MEMORY] can CONFIRM a stored trope (list shown below under ALREADY TRACKED) but should not ALONE invent a new one — a [PERCEPT] that matches a stored pattern re-emits that stored pattern verbatim; a [PERCEPT] that would introduce a brand-new pattern not already stored should be dropped unless an [INNER] or [WORLD] entry supports it.
+
+        When confirming an existing pattern, emit the stored trope text VERBATIM so slots don't accrue near-duplicate phrasings. When adding a genuinely new pattern, emit the new wording.
 
         Prefer an existing tracked name (case-insensitive) over a casing variant.
 
@@ -162,10 +171,10 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         """;
 
     private static string BuildUserPrompt(
-        IReadOnlyList<MemoryRecord> thoughts,
-        IReadOnlyList<string>       canonicalCast,
-        string                      primaryContactName,
-        IReadOnlyList<string>       existingPeopleNames)
+        IReadOnlyList<MemoryRecord>                        thoughts,
+        IReadOnlyList<string>                              canonicalCast,
+        string                                             primaryContactName,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> existingPersonTropes)
     {
         var sb = new StringBuilder();
         sb.AppendLine("CANONICAL CAST (only extract people found here):");
@@ -180,27 +189,42 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
             sb.AppendLine();
         }
 
-        sb.AppendLine("ALREADY TRACKED (prefer these spellings on match):");
-        if (existingPeopleNames is null || existingPeopleNames.Count == 0)
+        // PR #216 Devin review round 3 (2026-12-16): render stored tropes
+        // alongside tracked names so the model can CONFIRM an existing
+        // pattern verbatim rather than paraphrase it into a new slot.
+        sb.AppendLine("ALREADY TRACKED (prefer these spellings on match; emit stored trope VERBATIM on confirmation):");
+        if (existingPersonTropes is null || existingPersonTropes.Count == 0)
         {
             sb.AppendLine("  (none yet)");
         }
         else
         {
-            foreach (var n in existingPeopleNames)
-                sb.AppendLine($"  - {n}");
+            foreach (var kv in existingPersonTropes)
+            {
+                if (kv.Value is null || kv.Value.Count == 0)
+                {
+                    sb.AppendLine($"  - {kv.Key} (no tropes yet)");
+                }
+                else
+                {
+                    sb.AppendLine($"  - {kv.Key}:");
+                    foreach (var trope in kv.Value)
+                        sb.AppendLine($"      · {trope}");
+                }
+            }
         }
         sb.AppendLine();
 
-        sb.AppendLine("RECENT INNER THOUGHTS:");
+        sb.AppendLine("RECENT SUBSTRATE:");
         for (var i = 0; i < thoughts.Count; i++)
         {
-            var content = thoughts[i].Content ?? string.Empty;
+            var content = SubstrateTagging.SanitizeContent(thoughts[i].Content);
             if (content.Length > 400) content = content[..400] + "…";
-            sb.AppendLine($"  [{i + 1}] {content}");
+            var tag = SubstrateTagging.Tag(thoughts[i]);
+            sb.AppendLine($"  [{i + 1}] [{tag}] {content}");
         }
         sb.AppendLine();
-        sb.AppendLine("Extract canonical-cast tropes per the taxonomy above. Return JSON only.");
+        sb.AppendLine("Extract canonical-cast tropes per the taxonomy above — prefer [INNER]/[WORLD] evidence. Return JSON only.");
         return sb.ToString();
     }
 }

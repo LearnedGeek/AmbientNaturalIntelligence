@@ -637,10 +637,27 @@ public class AniOptions
     // reader surfaces active-arc top-K into inner-thought composer.
     public bool   OngoingArcsEnabled           { get; set; } = true;
     public string ArcExtractorModel            { get; set; } = "qwen3:14b";
-    public int    OngoingArcsReflectionWindow  { get; set; } = 10;   // inner-thought window the extractor sees per cycle
+    public int    OngoingArcsReflectionWindow  { get; set; } = 10;   // total records the extractor sees per cycle (post-#215 can be mixed substrate)
     public int    OngoingArcsStallDays         { get; set; } = 28;   // arcs not touched for this many days → Stalled
     public int    OngoingArcsMaxActive         { get; set; } = 10;   // soft cap on active-arc count (oldest-touched trim first)
     public int    OngoingArcsTopKInjected      { get; set; } = 3;    // active-arc top-K read back into composer
+
+    // Issue #215 (2026-12-15, A.1.5 Channel 5 fix) — expand the arc +
+    // person-trope extractor substrate from InnerThought-only to a union
+    // of perceptions, anchored seeds, world-experience records, and a
+    // capped share of InnerThought. Closes the F-4 arc → generator
+    // feedback loop (Opus §8 Decision 6, the "arc generator inherits the
+    // lock because it reads emotional inner-thought reflections" finding).
+    //
+    // Flag ON: substrate = perceptions + anchors + world-experience +
+    // capped InnerThought (dedup by Id, then take ReflectionWindow).
+    // Flag OFF: legacy InnerThought-only (rollback).
+    //
+    // InnerThoughtShareCap bounds the InnerThought share of the extractor's
+    // input window so the amplification path is throttled without being
+    // fully severed. 0.30 = InnerThought ≤ 30% of window slots per cycle.
+    public bool   OngoingArcsExtractorSubstrateExpanded { get; set; } = true;
+    public double ArcExtractorInnerThoughtShareCap      { get; set; } = 0.30;
 
     // F-4 Phase 6 (2026-11-02) — non-Mark relationship evolution.
     // IPersonTropeExtractor runs at reflection time over the same inner-

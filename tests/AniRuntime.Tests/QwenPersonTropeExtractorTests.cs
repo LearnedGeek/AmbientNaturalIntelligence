@@ -53,13 +53,16 @@ public class QwenPersonTropeExtractorTests
 
     private static IReadOnlyList<string> Cast(params string[] entries) => entries;
 
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoTropes
+        = new Dictionary<string, IReadOnlyList<string>>();
+
     [Fact]
     public async Task Extract_EmptyThoughts_ReturnsEmpty()
     {
         var e = BuildExtractor("{\"people\":[{\"name\":\"Lila\",\"trope\":\"caring\"}]}");
         var result = await e.ExtractAsync(
             Array.Empty<MemoryRecord>(), Cast("Lila"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().BeEmpty();
     }
 
@@ -71,7 +74,7 @@ public class QwenPersonTropeExtractorTests
         var e = BuildExtractor("{\"people\":[{\"name\":\"Lila\",\"trope\":\"caring\"}]}");
         var result = await e.ExtractAsync(
             Thoughts("thinking about Lila"), Array.Empty<string>(), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().BeEmpty();
     }
 
@@ -84,7 +87,7 @@ public class QwenPersonTropeExtractorTests
             Thoughts("Lila's class ran long again"),
             Cast("Sister Lila — my code-sis", "Dominus — my dog"),
             "Mark",
-            Array.Empty<string>(),
+            NoTropes,
             CancellationToken.None);
         result.Should().HaveCount(1);
         result[0].Name.Should().Be("Lila");
@@ -97,7 +100,7 @@ public class QwenPersonTropeExtractorTests
         var e = BuildExtractor(string.Empty, throwOnCall: true);
         var result = await e.ExtractAsync(
             Thoughts("x"), Cast("Lila"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().BeEmpty();
     }
 
@@ -107,7 +110,7 @@ public class QwenPersonTropeExtractorTests
         var e = BuildExtractor("not json");
         var result = await e.ExtractAsync(
             Thoughts("x"), Cast("Lila"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().BeEmpty();
     }
 
@@ -117,7 +120,7 @@ public class QwenPersonTropeExtractorTests
         var e = BuildExtractor("{\"other\":[]}");
         var result = await e.ExtractAsync(
             Thoughts("x"), Cast("Lila"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().BeEmpty();
     }
 
@@ -132,7 +135,7 @@ public class QwenPersonTropeExtractorTests
             var e = BuildExtractor(payload);
             var result = await e.ExtractAsync(
                 Thoughts("x"), Cast("Lila"), "Mark",
-                Array.Empty<string>(), CancellationToken.None);
+                NoTropes, CancellationToken.None);
             result.Should().BeEmpty($"non-object root '{payload}' must fail-open to empty");
         }
     }
@@ -144,7 +147,7 @@ public class QwenPersonTropeExtractorTests
             "{\"people\":[{\"name\":\"\",\"trope\":\"nothing\"},{\"name\":\"Lila\",\"trope\":\"\"},{\"name\":\"Dominus\",\"trope\":\"loud\"}]}");
         var result = await e.ExtractAsync(
             Thoughts("x"), Cast("Lila", "Dominus"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().ContainSingle();
         result[0].Name.Should().Be("Dominus");
     }
@@ -159,7 +162,7 @@ public class QwenPersonTropeExtractorTests
         var e = BuildExtractor($"{{\"people\":[{items}]}}");
         var result = await e.ExtractAsync(
             Thoughts("x"), Cast("Lila"), "Mark",
-            Array.Empty<string>(), CancellationToken.None);
+            NoTropes, CancellationToken.None);
         result.Should().HaveCount(10);
     }
 
@@ -181,7 +184,7 @@ public class QwenPersonTropeExtractorTests
 
         Func<Task> act = () => e.ExtractAsync(
             Thoughts("x"), Cast("Lila"), "Mark",
-            Array.Empty<string>(), cts.Token);
+            NoTropes, cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 }

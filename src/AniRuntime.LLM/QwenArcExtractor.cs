@@ -122,15 +122,25 @@ public sealed class QwenArcExtractor : IArcExtractor
     private const string SystemPrompt = """
         You are an arc extractor.
 
-        INPUT: a short list of someone's recent inner thoughts, plus the names of narrative arcs she is already tracking.
+        INPUT: a short list of someone's recent SUBSTRATE — a mix of kinds, plus the names of narrative arcs she is already tracking. Each substrate entry is tagged with its kind:
+          - [INNER]   her own inner thought / reflection
+          - [WORLD]   her own engagement with the world (an outing, an activity she did)
+          - [ANCHOR]  a foundation memory that anchors her identity
+          - [PERCEPT] an external event she perceived (the world changing around her)
+          - [MEMORY]  a prior semantic/episodic record
 
-        TASK: identify multi-week narrative threads referenced in the thoughts. A valid arc is a project, a book-in-progress, a pending interaction, a creative work, or a decision in motion — something with a beginning, a middle, and (eventually) an end. NOT valid: moods, sensations, abstract preferences, one-off observations.
+        TASK: identify multi-week narrative threads that are HERS. A valid arc is a project SHE is working on, a book SHE is writing/reading, a pending interaction SHE has, a creative work of HERS, or a decision SHE is making — with a beginning, a middle, and (eventually) an end. NOT valid: moods, sensations, abstract preferences, one-off observations, activities that belong to someone else.
+
+        CRITICAL anti-hallucination rules:
+          - A [PERCEPT] or [MEMORY] about someone else's activity is NOT an arc of hers. Example: "[PERCEPT] Mark's publisher finished his cookbook" does NOT mean she has a cookbook project.
+          - An [ANCHOR] grounds who she is; it is not by itself an in-flight arc. Only emit an arc from anchor substrate when [INNER] or [WORLD] entries show her currently engaging with that thread.
+          - Prefer evidence from [INNER] + [WORLD] for arc identification. [PERCEPT]/[MEMORY]/[ANCHOR] supply context, not ownership.
 
         For each arc you find:
           - "name": short canonical name (e.g. "the shelf", "Peru cookbook", "conversation with Lila")
           - "summary": one sentence capturing the current state ("almost done", "stuck on the ending", "waiting for her to text back")
           - "existing_match": if this is a reference to an arc in the EXISTING list, name that exact string. Otherwise null.
-          - "is_completion": true only if the thought explicitly frames the arc as finished ("finally finished", "done with", "it's over"). Default false.
+          - "is_completion": true only if the substrate explicitly frames the arc as finished ("finally finished", "done with", "it's over"). Default false.
 
         Return at most 5 arcs. Prefer "existing_match" over a near-duplicate new name.
 
@@ -156,15 +166,16 @@ public sealed class QwenArcExtractor : IArcExtractor
                 sb.AppendLine($"  - {a}");
         }
         sb.AppendLine();
-        sb.AppendLine("RECENT INNER THOUGHTS:");
+        sb.AppendLine("RECENT SUBSTRATE:");
         for (var i = 0; i < thoughts.Count; i++)
         {
-            var content = thoughts[i].Content ?? string.Empty;
+            var content = SubstrateTagging.SanitizeContent(thoughts[i].Content);
             if (content.Length > 400) content = content[..400] + "…";
-            sb.AppendLine($"  [{i + 1}] {content}");
+            var tag = SubstrateTagging.Tag(thoughts[i]);
+            sb.AppendLine($"  [{i + 1}] [{tag}] {content}");
         }
         sb.AppendLine();
-        sb.AppendLine("Extract arc mentions per the taxonomy above. Return JSON only.");
+        sb.AppendLine("Extract arc mentions per the taxonomy above — only threads that are HERS, grounded in [INNER]/[WORLD] evidence. Return JSON only.");
         return sb.ToString();
     }
 }
