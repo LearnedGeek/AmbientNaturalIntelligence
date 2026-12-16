@@ -218,7 +218,7 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         sb.AppendLine("RECENT SUBSTRATE:");
         for (var i = 0; i < thoughts.Count; i++)
         {
-            var content = thoughts[i].Content ?? string.Empty;
+            var content = SubstrateTagging.SanitizeContent(thoughts[i].Content);
             if (content.Length > 400) content = content[..400] + "…";
             var tag = SubstrateTagging.Tag(thoughts[i]);
             sb.AppendLine($"  [{i + 1}] [{tag}] {content}");

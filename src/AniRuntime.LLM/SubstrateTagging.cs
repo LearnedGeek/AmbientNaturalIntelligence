@@ -41,4 +41,27 @@ internal static class SubstrateTagging
 
         return "MEMORY";
     }
+
+    /// <summary>
+    /// Collapses newlines + carriage returns in substrate content before it
+    /// is interpolated into a tagged prompt row. Prevents a perception whose
+    /// content contains <c>\n[N] [INNER] ...</c> from forging a fake
+    /// first-person evidence row in the extractor prompt — Copilot finding
+    /// on PR #216 round 5 (2026-12-16). The tag is trusted (we emit it);
+    /// the content is not (it originates from external sources such as
+    /// Twilio SMS, RSS, or anything a perception source captures).
+    /// </summary>
+    public static string SanitizeContent(string? content)
+    {
+        if (string.IsNullOrEmpty(content)) return string.Empty;
+        // Replace CR / LF / CRLF with a visible sentinel so the model can
+        // still see that the source had a line break without the row
+        // boundary being broken. Also collapse any tab to a single space so
+        // no indentation can mimic the two-space row prefix.
+        return content
+            .Replace("\r\n", " ⏎ ")
+            .Replace("\n",   " ⏎ ")
+            .Replace("\r",   " ⏎ ")
+            .Replace("\t",   " ");
+    }
 }
