@@ -129,12 +129,23 @@ public sealed class MemoryRepository : IMemoryRepository
     public async Task<IReadOnlyList<MemoryEntity>> GetCompressionCandidatesAsync(
         float importanceCeiling, int overFetch, CancellationToken ct = default)
     {
+        // G.0 closeout (PR #216 round 5, 2026-12-16): Validity='valid' filter
+        // added. This path feeds EfMemoryPersistenceService.GetDecayEligibleAsync,
+        // which supplies ReflectionPhase.recentMemories — the primary substrate
+        // the F-4 arc + person-trope extractors read. Without the filter,
+        // quarantined records (Issue #62 walked-back confabulations) could
+        // re-enter extractor substrate through this fourth door even after
+        // the round-3 filters on GetByTypeAsync / GetByTierAsync / GetAnchoredAsync.
+        // Side benefit: quarantined records no longer get compressed into
+        // reflection gists, so their invalid content doesn't live on inside
+        // a Compressed record indefinitely.
         return await _db.Memories
             .Where(m => m.Tier != DecayTier.Anchored
                      && m.Tier != DecayTier.Compressed
                      && (m.SourceName == null || m.SourceName != "character-seed")
                      && m.Importance < importanceCeiling
-                     && m.Embedding != null)
+                     && m.Embedding != null
+                     && m.Validity == "valid")
             .OrderBy(m => m.OccurredAt)
             .Take(overFetch)
             .ToListAsync(ct);
