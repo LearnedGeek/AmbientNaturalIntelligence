@@ -506,6 +506,38 @@ public class ReflectionPhase
             }
         }
 
+        // Issue #215 (2026-12-15, PR #216) — fetch anchored memories once
+        // for both arc + person-trope extractors. GetDecayEligibleAsync
+        // excludes anchored records (DecayTier.Anchored is protected from
+        // compression), so without this fetch the extractor substrate
+        // never sees foundation memories — anchor-bearing arcs like
+        // "Kathy" would be invisible to the arc generator. Gated on the
+        // expanded-substrate flag + either consumer being enabled; empty
+        // list on failure (fail-open: extractor falls back to InnerThought-
+        // only via the SelectArcExtractorSubstrate dedup).
+        IReadOnlyList<MemoryRecord> anchoredForExtractors = Array.Empty<MemoryRecord>();
+        var needsAnchors =
+            _options.OngoingArcsExtractorSubstrateExpanded
+            && ((_options.OngoingArcsEnabled && _arcExtractor is not null)
+                || (_options.KnownPeopleEnabled && _personTropeExtractor is not null))
+            && saved > 0
+            && recentMemories.Count > 0;
+        if (needsAnchors)
+        {
+            try
+            {
+                anchoredForExtractors = (await _search
+                    .GetAnchoredMemoriesAsync(ct)
+                    .ConfigureAwait(false))
+                    .ToList();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _log.LogWarning(ex,
+                    "F4_ARC_EXTRACT anchored-memory fetch failed — extractors run without anchors this cycle");
+            }
+        }
+
         // F-4 Phase 7 (2026-10-23) — ongoing-arcs extraction and mutation.
         // Independent of GrowthEdgesEnabled: Phase 7 writes to OngoingArcs,
         // not TopicValence/ToneValence, and must stay reachable when growth-
@@ -524,7 +556,7 @@ public class ReflectionPhase
             try
             {
                 arcsMutated = await ApplyArcExtractionAsync(
-                    characterState, recentMemories, ct).ConfigureAwait(false);
+                    characterState, recentMemories, anchoredForExtractors, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -552,7 +584,7 @@ public class ReflectionPhase
             try
             {
                 peopleMutated = await ApplyPersonTropeExtractionAsync(
-                    characterState, recentMemories, ct).ConfigureAwait(false);
+                    characterState, recentMemories, anchoredForExtractors, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -713,11 +745,18 @@ public class ReflectionPhase
     /// narrative signal entirely (she still needs some of her own reflection
     /// as grounding for multi-week thread detection).
     ///
+    /// Anchored records are passed in separately because
+    /// <c>GetDecayEligibleAsync</c> (the primary source for
+    /// <paramref name="recentMemories"/>) excludes anchored records to
+    /// protect foundation memories from compression. Callers fetch anchors
+    /// via <c>IMemorySearch.GetAnchoredMemoriesAsync</c> and hand them in.
+    ///
     /// Internal so tests pin the composition under various mixes without
     /// an LLM hop.
     /// </summary>
     internal static IReadOnlyList<MemoryRecord> SelectArcExtractorSubstrate(
         IReadOnlyList<MemoryRecord> recentMemories,
+        IReadOnlyList<MemoryRecord> anchoredMemories,
         int window,
         AniOptions options)
     {
@@ -730,7 +769,11 @@ public class ReflectionPhase
         }
 
         var cap = Math.Clamp(options.ArcExtractorInnerThoughtShareCap, 0.0, 1.0);
-        var innerThoughtMax = Math.Max(0, (int)Math.Ceiling(window * cap));
+        // Floor (not Ceiling): Ceiling(window * cap) exceeds the configured
+        // share when window * cap is non-integer — e.g. window=10 cap=0.25
+        // → Ceiling=3 (30% of window) violates the 25% cap. Floor keeps the
+        // selection at-or-below the configured fraction.
+        var innerThoughtMax = Math.Max(0, (int)Math.Floor(window * cap));
 
         bool IsWorldExperience(MemoryRecord r) =>
             r.Type == MemoryType.InnerThought
@@ -740,12 +783,12 @@ public class ReflectionPhase
         var perceptions = recentMemories
             .Where(r => r.Type == MemoryType.Perception);
 
-        // Anchored seeds (foundation memories), excluding anything already
-        // classified as perception above — anchored takes precedence per
-        // RetrievalOrigin precedence rules, but dedup covers the overlap.
-        var anchored = recentMemories
-            .Where(r => r.DecayTier == DecayTier.Anchored
-                     && r.Type != MemoryType.Perception);
+        // Anchored seeds (foundation memories). Fetched separately by the
+        // caller because GetDecayEligibleAsync excludes anchored records.
+        // Null-safe + filtered to drop anything already classified as
+        // perception upstream — dedup below covers the overlap too.
+        var anchored = (anchoredMemories ?? (IReadOnlyList<MemoryRecord>)Array.Empty<MemoryRecord>())
+            .Where(r => r.Type != MemoryType.Perception);
 
         // World-experience inner thoughts — distinct from general InnerThought
         // in the RetrievalOrigin classifier; included uncapped because they
@@ -761,21 +804,14 @@ public class ReflectionPhase
                      && r.DecayTier != DecayTier.Anchored)
             .Take(innerThoughtMax);
 
-        var combined = new List<MemoryRecord>(window);
         var seen = new HashSet<Guid>();
-        foreach (var record in perceptions
-                    .Concat(anchored)
-                    .Concat(worldExperience)
-                    .Concat(innerThoughts))
-        {
-            if (seen.Add(record.Id))
-            {
-                combined.Add(record);
-                if (combined.Count >= window) break;
-            }
-        }
-
-        return combined;
+        return perceptions
+            .Concat(anchored)
+            .Concat(worldExperience)
+            .Concat(innerThoughts)
+            .Where(r => seen.Add(r.Id))
+            .Take(window)
+            .ToList();
     }
 
     /// <summary>
@@ -789,12 +825,13 @@ public class ReflectionPhase
     private async Task<bool> ApplyArcExtractionAsync(
         CharacterStateDoc characterState,
         IReadOnlyList<MemoryRecord> recentMemories,
+        IReadOnlyList<MemoryRecord> anchoredMemories,
         CancellationToken ct)
     {
         if (_arcExtractor is null) return false;
 
         var window = Math.Max(1, _options.OngoingArcsReflectionWindow);
-        var thoughts = SelectArcExtractorSubstrate(recentMemories, window, _options);
+        var thoughts = SelectArcExtractorSubstrate(recentMemories, anchoredMemories, window, _options);
         if (thoughts.Count == 0) return false;
 
         var existingNames = characterState.OngoingArcs
@@ -887,12 +924,13 @@ public class ReflectionPhase
     private async Task<bool> ApplyPersonTropeExtractionAsync(
         CharacterStateDoc characterState,
         IReadOnlyList<MemoryRecord> recentMemories,
+        IReadOnlyList<MemoryRecord> anchoredMemories,
         CancellationToken ct)
     {
         if (_personTropeExtractor is null) return false;
 
         var window = Math.Max(1, _options.KnownPeopleReflectionWindow);
-        var thoughts = SelectArcExtractorSubstrate(recentMemories, window, _options);
+        var thoughts = SelectArcExtractorSubstrate(recentMemories, anchoredMemories, window, _options);
         if (thoughts.Count == 0) return false;
 
         var canonicalCast = BuildCanonicalCast(characterState);

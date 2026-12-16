@@ -31,6 +31,9 @@ public class ReflectionPhaseSubstrateSelectionTests
             ArcExtractorInnerThoughtShareCap      = cap,
         };
 
+    private static IReadOnlyList<MemoryRecord> NoAnchors
+        => Array.Empty<MemoryRecord>();
+
     [Fact]
     public void Legacy_FlagOff_SelectsOnlyInnerThought()
     {
@@ -38,11 +41,14 @@ public class ReflectionPhaseSubstrateSelectionTests
         {
             MakeRecord(MemoryType.InnerThought),
             MakeRecord(MemoryType.Perception),
-            MakeRecord(MemoryType.Semantic, tier: DecayTier.Anchored),
             MakeRecord(MemoryType.InnerThought),
         };
+        var anchors = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Semantic, tier: DecayTier.Anchored),
+        };
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options(expanded: false));
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, anchors, window: 10, Options(expanded: false));
 
         selected.Should().HaveCount(2);
         selected.Should().OnlyContain(r => r.Type == MemoryType.InnerThought);
@@ -51,12 +57,13 @@ public class ReflectionPhaseSubstrateSelectionTests
     [Fact]
     public void Expanded_WithOnlyInnerThoughts_RespectsCap()
     {
-        // 10 inner thoughts, window=10, cap=0.30 → max 3 inner thoughts selected.
+        // 10 inner thoughts, window=10, cap=0.30 → floor(10 * 0.30) = 3
+        // inner thoughts selected.
         var pool = Enumerable.Range(0, 10)
             .Select(_ => MakeRecord(MemoryType.InnerThought))
             .ToList();
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options(cap: 0.30));
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.30));
 
         selected.Count.Should().BeLessThanOrEqualTo(3);
         selected.Should().OnlyContain(r => r.Type == MemoryType.InnerThought);
@@ -69,13 +76,16 @@ public class ReflectionPhaseSubstrateSelectionTests
         {
             MakeRecord(MemoryType.Perception),
             MakeRecord(MemoryType.Perception),
-            MakeRecord(MemoryType.Semantic, tier: DecayTier.Anchored),
             MakeRecord(MemoryType.InnerThought, sourceName: SourceNames.WorldExperience),
             MakeRecord(MemoryType.InnerThought, sourceName: SourceNames.WorldExperience),
             MakeRecord(MemoryType.InnerThought), // one non-world InnerThought
         };
+        var anchors = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Semantic, tier: DecayTier.Anchored),
+        };
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options(cap: 0.30));
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, anchors, window: 10, Options(cap: 0.30));
 
         selected.Should().Contain(r => r.Type == MemoryType.Perception);
         selected.Should().Contain(r => r.DecayTier == DecayTier.Anchored);
@@ -86,13 +96,13 @@ public class ReflectionPhaseSubstrateSelectionTests
     public void Expanded_CapsNonWorldInnerThoughtShareAtConfiguredFraction()
     {
         // 2 perceptions + 10 non-world inner thoughts. Window 10, cap 0.30 →
-        // at most ceil(10 * 0.3) = 3 inner thoughts, plus all 2 perceptions.
+        // floor(10 * 0.3) = 3 inner thoughts, plus all 2 perceptions.
         var pool = new List<MemoryRecord>();
         pool.Add(MakeRecord(MemoryType.Perception));
         pool.Add(MakeRecord(MemoryType.Perception));
         for (var i = 0; i < 10; i++) pool.Add(MakeRecord(MemoryType.InnerThought));
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options(cap: 0.30));
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.30));
 
         var innerThoughtCount = selected
             .Count(r => r.Type == MemoryType.InnerThought
@@ -102,23 +112,39 @@ public class ReflectionPhaseSubstrateSelectionTests
     }
 
     [Fact]
+    public void Expanded_FloorCap_DoesNotExceedConfiguredFraction()
+    {
+        // Issue #215 Devin finding (Dec 15 2026): the original Math.Ceiling
+        // allowed the cap to be violated for non-integer products. Window 10
+        // * cap 0.25 → floor=2 (20%), Ceiling=3 (30%). Pin floor behavior.
+        var pool = Enumerable.Range(0, 10)
+            .Select(_ => MakeRecord(MemoryType.InnerThought))
+            .ToList();
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options(cap: 0.25));
+
+        selected.Count.Should().BeLessThanOrEqualTo(2);
+    }
+
+    [Fact]
     public void Expanded_DeduplicatesById()
     {
         var shared = MakeRecord(MemoryType.Perception);
         var pool = new List<MemoryRecord> { shared, shared, shared };
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options());
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 10, Options());
 
         selected.Should().HaveCount(1);
     }
 
     [Fact]
-    public void Expanded_AnchoredPrecedenceOverInnerThought()
+    public void Expanded_AnchoredFromSeparateParam_IsIncludedUncapped()
     {
-        // An anchored InnerThought goes through the Anchored branch, not
-        // the capped InnerThought branch — foundation seeds are not the
-        // amplification path we're throttling.
-        var pool = new List<MemoryRecord>
+        // Issue #215 Devin finding #1 (Dec 15 2026): anchored records arrive
+        // via a separate parameter (GetAnchoredMemoriesAsync) because
+        // GetDecayEligibleAsync excludes anchored tier. Anchors are never
+        // subject to the InnerThought cap.
+        var anchors = new List<MemoryRecord>
         {
             MakeRecord(MemoryType.InnerThought, tier: DecayTier.Anchored),
             MakeRecord(MemoryType.InnerThought, tier: DecayTier.Anchored),
@@ -126,9 +152,10 @@ public class ReflectionPhaseSubstrateSelectionTests
             MakeRecord(MemoryType.InnerThought, tier: DecayTier.Anchored),
         };
 
-        // Window 10, cap 0.30 → if these were counted as capped InnerThought,
-        // only 3 would select. But they should be treated as anchored.
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 10, Options(cap: 0.30));
+        // Window 10, cap 0.30 → if these counted as capped InnerThought,
+        // only 3 would select. All 4 anchored memories must be selected.
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(
+            Array.Empty<MemoryRecord>(), anchors, window: 10, Options(cap: 0.30));
 
         selected.Should().HaveCount(4);
     }
@@ -139,7 +166,7 @@ public class ReflectionPhaseSubstrateSelectionTests
         var pool = new List<MemoryRecord>();
         for (var i = 0; i < 20; i++) pool.Add(MakeRecord(MemoryType.Perception));
 
-        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, window: 5, Options());
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, NoAnchors, window: 5, Options());
 
         selected.Should().HaveCount(5);
     }
@@ -148,7 +175,21 @@ public class ReflectionPhaseSubstrateSelectionTests
     public void Expanded_EmptyPool_ReturnsEmpty()
     {
         var selected = ReflectionPhase.SelectArcExtractorSubstrate(
-            Array.Empty<MemoryRecord>(), window: 10, Options());
+            Array.Empty<MemoryRecord>(), NoAnchors, window: 10, Options());
         selected.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Expanded_NullAnchoredList_HandledAsEmpty()
+    {
+        var pool = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Perception),
+            MakeRecord(MemoryType.InnerThought),
+        };
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(pool, anchoredMemories: null!, window: 10, Options());
+
+        selected.Should().Contain(r => r.Type == MemoryType.Perception);
     }
 }
