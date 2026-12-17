@@ -380,23 +380,27 @@ public class AniOptions
     // Candidate A.−1 and spec/ANI-Life-Engine-Design-Review-Opus.md.
     public bool MotivationEmphasisEnabled { get; set; } = true;
 
-    // Life Engine A.−1 (Nov 2026): neutralize the Theme R.6 contribution-
-    // trajectory "lean in" rule in the composer prompt that consumes it
-    // (LeanConversationPromptCommand; the outreach composer that formerly
-    // consumed it was retired under Theme K.3 before A.−1 shipped). The
-    // rule fires on any non-null ContributionTrajectory: high volatility →
-    // "light touch"; low volatility → "you can lean into the register
-    // confidently." Under register lock, the state IS stable, so the rule
-    // tells the model to stay locked.
+    // Life Engine A.−1 + A.1.5 Channel 2 (Nov–Dec 2026): neutralize the
+    // Theme R.6 contribution-trajectory rule in the composer prompt that
+    // consumes it (LeanConversationPromptCommand; the outreach composer
+    // that formerly consumed it was retired under Theme K.3 before A.−1
+    // shipped). The original rule fired on any non-null
+    // ContributionTrajectory: high volatility → "light touch"; low
+    // volatility → "confident continuation is fine." Under register lock,
+    // the state IS stable, so the low-volatility branch told the model to
+    // stay locked — a counter-cyclical feedback loop (Channel 2 of the
+    // A.1.5 loop-gain audit, issue #219).
     //
-    // When FALSE, the composer skips the trajectory switch — no extra
-    // rule is injected. Default TRUE preserves pre-A.−1 behaviour; prod
-    // appsettings flips it to false for the 72h A.−1 observation. The flag
-    // is paired with MotivationEmphasisEnabled so the 2x2 can isolate
-    // which rule contributes more to the floor if the combined test moves
-    // the register distribution. See spec/ANI-Life-Engine-Design.md
-    // §6 Candidate A.−1.
-    public bool ContributionTrajectoryEnabled { get; set; } = true;
+    // When FALSE (the new default), the composer skips the trajectory
+    // switch — no extra rule is injected. Under the rewrite in #219, the
+    // low-volatility branch now reads "a fresh register is available if
+    // the moment warrants" rather than endorsing continuation; the flag
+    // controls whether that corrected rule fires at all. Default is FALSE
+    // code-wide; prod appsettings also sets FALSE pending the dogfood pass
+    // on the new wording. The flag is paired with MotivationEmphasisEnabled
+    // so the 2x2 can isolate which rule contributes to the register floor.
+    // See spec/ANI-Life-Engine-Design.md §6 Candidate A.−1 and issue #219.
+    public bool ContributionTrajectoryEnabled { get; set; } = false;
 
     // Theme J Phase J.1 (Apr 27, 2026): strip the decision-stage reasoning
     // pipe from outreach composition. When this flag is FALSE (the default

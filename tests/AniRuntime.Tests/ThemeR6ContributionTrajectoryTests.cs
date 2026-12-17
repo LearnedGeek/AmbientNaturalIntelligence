@@ -1,6 +1,7 @@
 using AniRuntime.Core;
 using AniRuntime.Core.Models;
 using AniRuntime.LLM;
+using AniRuntime.LLM.Prompts;
 using FluentAssertions;
 
 namespace AniRuntime.Tests;
@@ -51,8 +52,12 @@ public class ThemeR6ContributionTrajectoryTests
     [Fact]
     public void Reply_NullTrajectory_NoExtraRule()
     {
+        // Flag ON but trajectory is null — the switch's property patterns
+        // don't match null, falling to _ → empty rule. Exercises the real
+        // null guard, not the flag-off path (which has its own coverage).
         var (system, _) = PromptBuilder.BuildLeanConversationPrompt(
-            SnapshotWith(null), EmptyThread());
+            SnapshotWith(null), EmptyThread(),
+            contributionTrajectoryEnabled: true);
 
         system.Should().NotContain("fluctuating recently");
         system.Should().NotContain("stable recently");
@@ -67,23 +72,30 @@ public class ThemeR6ContributionTrajectoryTests
             RecentVolatility: 0.6f,
             DominantRegistersRecent: ["Frustration", "Wistful"]);
         var (system, _) = PromptBuilder.BuildLeanConversationPrompt(
-            SnapshotWith(trajectory), EmptyThread());
+            SnapshotWith(trajectory), EmptyThread(),
+            contributionTrajectoryEnabled: true);
 
         system.Should().Contain("fluctuating recently");
         system.Should().Contain("keep the reply light");
     }
 
     [Fact]
-    public void Reply_LowVolatility_AddsConfidentContinuationRule()
+    public void Reply_LowVolatility_AddsFreshRegisterPermissionRule()
     {
+        // A.1.5 Channel 2 (#219, 2026-12-17): low-volatility branch rewritten
+        // from lock-endorsing ("confident continuation is fine") to counter-
+        // cyclical ("a fresh register is available if the moment warrants").
         var trajectory = new EmotionalContributionTrajectory(
             RecentVolatility: 0.05f,
             DominantRegistersRecent: ["Curiosity"]);
         var (system, _) = PromptBuilder.BuildLeanConversationPrompt(
-            SnapshotWith(trajectory), EmptyThread());
+            SnapshotWith(trajectory), EmptyThread(),
+            contributionTrajectoryEnabled: true);
 
         system.Should().Contain("stable recently");
-        system.Should().Contain("confident continuation");
+        system.Should().Contain("fresh register is available");
+        system.Should().NotContain("confident continuation",
+            "lock-endorsing wording was the R.6 amplifier — must not reappear");
     }
 
     [Fact]
@@ -91,10 +103,10 @@ public class ThemeR6ContributionTrajectoryTests
     {
         var (high, _) = PromptBuilder.BuildLeanConversationPrompt(
             SnapshotWith(new EmotionalContributionTrajectory(0.7f, ["Tenderness"])),
-            EmptyThread());
+            EmptyThread(), contributionTrajectoryEnabled: true);
         var (low, _) = PromptBuilder.BuildLeanConversationPrompt(
             SnapshotWith(new EmotionalContributionTrajectory(0.1f, ["Tenderness"])),
-            EmptyThread());
+            EmptyThread(), contributionTrajectoryEnabled: true);
 
         high.Should().NotBe(low);
     }
@@ -109,9 +121,51 @@ public class ThemeR6ContributionTrajectoryTests
             RecentVolatility: 0.4f,
             DominantRegistersRecent: ["Tenderness"]);
         var (system, _) = PromptBuilder.BuildLeanConversationPrompt(
-            SnapshotWith(trajectory), EmptyThread());
+            SnapshotWith(trajectory), EmptyThread(),
+            contributionTrajectoryEnabled: true);
 
         system.Should().Contain("stable recently",
             "0.4 exact is the boundary; treated as low (stable)");
+    }
+
+    // ── A.1.5 Channel 2 (#219) — default-off regression pins ──────────
+    // These pin the three independent default sites so reverting any one
+    // back to `true` would fail a test. Without them, the explicit-flag
+    // tests above stay green even if the default flips.
+
+    [Fact]
+    public void AniOptions_ContributionTrajectoryEnabled_DefaultIsFalse()
+    {
+        new AniOptions().ContributionTrajectoryEnabled.Should().BeFalse(
+            "A.1.5 Channel 2: default must stay off until the rewritten "
+            + "low-volatility wording is dogfood-validated (issue #219).");
+    }
+
+    [Fact]
+    public void LeanConversationPromptInput_ContributionTrajectoryEnabled_DefaultIsFalse()
+    {
+        var input = new LeanConversationPromptInput(
+            Snapshot: SnapshotWith(null),
+            Thread: EmptyThread());
+
+        input.ContributionTrajectoryEnabled.Should().BeFalse(
+            "record param default must match AniOptions default (#219).");
+    }
+
+    [Fact]
+    public void PromptBuilder_WithNonNullTrajectory_AndDefaultFlag_InjectsNoRule()
+    {
+        // Non-null trajectory + default flag arg (no explicit value) → the
+        // trajectory switch must NOT fire. Pins the PromptBuilder param
+        // default alongside the two above.
+        var trajectory = new EmotionalContributionTrajectory(
+            RecentVolatility: 0.1f,
+            DominantRegistersRecent: ["Tenderness"]);
+        var (system, _) = PromptBuilder.BuildLeanConversationPrompt(
+            SnapshotWith(trajectory), EmptyThread());
+
+        system.Should().NotContain("stable recently");
+        system.Should().NotContain("fluctuating recently");
+        system.Should().NotContain("fresh register is available");
     }
 }

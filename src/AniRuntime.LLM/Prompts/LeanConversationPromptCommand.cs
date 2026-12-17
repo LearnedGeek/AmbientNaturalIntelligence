@@ -18,7 +18,7 @@ public sealed record LeanConversationPromptInput(
     IEpistemicSubstrateRenderer? EpistemicRenderer = null,
     bool DirectiveInSystem = false,
     bool MotivationEmphasisEnabled = true,
-    bool ContributionTrajectoryEnabled = true);
+    bool ContributionTrajectoryEnabled = false);
 
 /// <summary>
 /// Conversation Mode (Phase 1) — lean reply prompt. Minimal persona +
@@ -89,13 +89,20 @@ public sealed class LeanConversationPromptCommand : IPromptCommand<LeanConversat
         //
         // Life Engine A.−1 (2026-11-05): bypassed when flag is false. See
         // AniOptions.ContributionTrajectoryEnabled for the full rationale.
+        // A.1.5 Channel 2 (#219, 2026-12-17): low-volatility branch rewritten
+        // from lock-endorsing ("confident continuation is fine") to counter-
+        // cyclical ("a fresh register is available"). The prior wording
+        // explicitly endorsed continuation under register-lock, feeding R.6
+        // amplification; the new wording restores permission-to-vary at the
+        // exact state where variety is most needed. High-volatility branch
+        // was already counter-cyclical and is unchanged.
         var trajectoryRule = input.ContributionTrajectoryEnabled
             ? snapshot.ContributionTrajectory switch
             {
                 { RecentVolatility: > 0.4f } =>
                     "\n            - State has been fluctuating recently — keep the reply light, don't anchor heavily.",
                 { RecentVolatility: <= 0.4f } =>
-                    "\n            - State has been stable recently — confident continuation is fine.",
+                    "\n            - State has been stable recently — a fresh register is available if the moment warrants.",
                 _ => string.Empty,
             }
             : string.Empty;

@@ -250,7 +250,7 @@ public static class PromptBuilder
         IEpistemicSubstrateRenderer? epistemicRenderer = null,
         bool directiveInSystem = false,
         bool motivationEmphasisEnabled = true,
-        bool contributionTrajectoryEnabled = true)
+        bool contributionTrajectoryEnabled = false)
         => new Prompts.LeanConversationPromptCommand()
             .Build(new Prompts.LeanConversationPromptInput(
                 snapshot, thread, epistemicRenderer, directiveInSystem,
