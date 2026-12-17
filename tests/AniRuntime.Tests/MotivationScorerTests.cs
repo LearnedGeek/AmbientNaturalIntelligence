@@ -25,10 +25,12 @@ public class MotivationScorerTests
     }
 
     [Fact]
-    public void Score_NeutralValence_LowSeverity_ReturnsLow()
+    public void Score_DetachedValence_LowSeverity_ReturnsLow()
     {
-        // Neutral valence (0.5) + low severity = routine thought
-        var score = MotivationScorer.Score(0.5f, 0.1f, MakeState());
+        // PR #226 (2026-12-17): relationalValence is proximity-to-caregiver
+        // (0.0 = detached, 1.0 = deeply tied), not polarity-around-0.5.
+        // Detached (0.1) + low severity = routine thought, no Relatedness pressure.
+        var score = MotivationScorer.Score(0.1f, 0.1f, MakeState());
         score.Should().BeLessThan(0.6f);
     }
 
@@ -63,13 +65,39 @@ public class MotivationScorerTests
     }
 
     [Fact]
-    public void Score_WarmthAboveBaseline_IncreasesImpact()
+    public void ScoreVector_DetachedThought_HasLowerRelatednessThanCaregiverDirected()
     {
-        var cold = MakeState(warmth: 0.6f); // at baseline
-        var warm = MakeState(warmth: 0.9f); // above baseline
+        // PR #226 Devin review (2026-12-17): under the pre-fix polarity fold,
+        // a detached thought (valence=0.1) got valenceIntensity=0.8 — higher
+        // than a moderately caregiver-tied thought at valence=0.7 (also 0.4).
+        // Devin's example: "cold hands" scores 0.1 relational valence, gets
+        // ~0.88 Relatedness, wins the dominance comparison, triggers
+        // connection emphasis on the next prompt. Regression test: at the
+        // SAME severity, detached must score LOWER on Relatedness than
+        // caregiver-directed.
+        var state = MakeState();
+        var detached   = MotivationScorer.ScoreVector(
+            relationalValence: 0.1f, severity: 0.5f, state, worldOriginFraction: 0f);
+        var caregiverDirected = MotivationScorer.ScoreVector(
+            relationalValence: 0.9f, severity: 0.5f, state, worldOriginFraction: 0f);
+
+        detached.Relatedness.Should().BeLessThan(caregiverDirected.Relatedness,
+            "proximity classifier is monotonic — detached thoughts must not boost Relatedness");
+    }
+
+    [Fact]
+    public void Score_WarmthAboveBaseline_DoesNotMoveRelatedness()
+    {
+        // A.1.5 Channel 1 (#218, 2026-12-17): previously warmth above
+        // baseline amplified Relatedness via positiveRelationalImpact — a
+        // self-output feedback term that created R.4 loop gain. Term is
+        // now removed; warmth/playfulness should NOT affect Relatedness.
+        var cold = MakeState(warmth: 0.6f, playfulness: 0.5f); // at baselines
+        var warm = MakeState(warmth: 0.9f, playfulness: 0.9f); // above baselines
         var scoreCold = MotivationScorer.Score(0.7f, 0.5f, cold);
         var scoreWarm = MotivationScorer.Score(0.7f, 0.5f, warm);
-        scoreWarm.Should().BeGreaterThan(scoreCold);
+        scoreWarm.Should().Be(scoreCold,
+            "warmth/playfulness above baseline must not feed back into Relatedness");
     }
 
     // ── Feature 42 Phase 2a — ScoreVector three-axis output ─────────────────
@@ -104,13 +132,15 @@ public class MotivationScorerTests
     }
 
     [Fact]
-    public void ScoreVector_Autonomy_HighWhenNeutralValenceAndHighSeverity()
+    public void ScoreVector_Autonomy_HighWhenDetachedAndHighSeverity()
     {
-        // Autonomy rises with emotional intensity when the thought is NOT
-        // about the contact. Neutral valence (0.5) + high severity = peak
-        // autonomy signal.
+        // PR #226 (2026-12-17): peak legacy Autonomy is detached-thought
+        // (valence→0) + high severity. Pre-fix used Math.Abs(x-0.5)*2 folding
+        // which put the peak at valence=0.5; that was wrong because the
+        // classifier emits proximity, not polarity. Valence=0.1 (detached,
+        // high severity) now gives valenceNeutrality=0.9 → autonomy ≈ 1.21.
         var vec = MotivationScorer.ScoreVector(
-            relationalValence: 0.5f, severity: 0.9f, MakeState(), worldOriginFraction: 0f);
+            relationalValence: 0.1f, severity: 0.9f, MakeState(), worldOriginFraction: 0f);
         vec.Autonomy.Should().BeGreaterThan(1.0f);
     }
 
@@ -135,10 +165,12 @@ public class MotivationScorerTests
     [Fact]
     public void ScoreVector_Autonomy_WithinBounds()
     {
-        var min = MotivationScorer.ScoreVector(0f, 0f, MakeState(), 0f);
+        var min = MotivationScorer.ScoreVector(1f, 0f, MakeState(), 0f);
         min.Autonomy.Should().BeGreaterOrEqualTo(0f);
 
-        var max = MotivationScorer.ScoreVector(0.5f, 1.0f, MakeState(), 0f);
+        // Peak legacy Autonomy: fully-detached thought (valenceNeutrality=1)
+        // × full severity → autonomy = 1.5.
+        var max = MotivationScorer.ScoreVector(0f, 1.0f, MakeState(), 0f);
         max.Autonomy.Should().BeLessOrEqualTo(1.5f);
     }
 
@@ -269,12 +301,16 @@ public class MotivationScorerTests
     public void ScoreVector_LegacyFormula_UnchangedWhenFlagOff()
     {
         // Backward-compat: existing call sites that do NOT pass the A.0b
-        // params get identical results to pre-#212 behavior.
+        // params still hit the severity × valenceNeutrality × 1.5 formula.
+        // PR #226 (2026-12-17): valenceNeutrality is now 1 - proximity
+        // (monotonic) rather than 1 - |x-0.5|×2 (polarity fold). The pre-fix
+        // expected value (0.45) pinned the fold; updated to the proximity
+        // semantics the classifier actually emits.
         var state = MakeState();
         var legacy = MotivationScorer.ScoreVector(0.7f, 0.5f, state, 0.2f);
         // Legacy formula: autonomy = severity × valenceNeutrality × 1.5
-        //                = 0.5 × (1 - |0.7-0.5|×2) × 1.5 = 0.5 × 0.6 × 1.5 = 0.45
-        legacy.Autonomy.Should().BeApproximately(0.45f, 0.001f);
+        //                = 0.5 × (1 - 0.7) × 1.5 = 0.5 × 0.3 × 1.5 = 0.225
+        legacy.Autonomy.Should().BeApproximately(0.225f, 0.001f);
     }
 
     [Fact]

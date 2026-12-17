@@ -105,22 +105,30 @@ public static class MotivationScorer
         AutonomyWeights? autonomyWeights = null)
     {
         // ── Shared signals used across axes ────────────────────────────────
-        // Distance from neutral valence — high when thought is clearly about
-        // the contact (love or dislike), near zero when thought is detached.
-        var valenceIntensity = Math.Abs(relationalValence - 0.5f) * 2f; // [0, 1]
+        // PR #226 Devin review (2026-12-17): relationalValence is a
+        // proximity-to-caregiver score from InnerThoughtMetadataPromptCommand
+        // (0.0 = detached, 1.0 = deeply tied — see that prompt's valence
+        // rubric), NOT a polarity-around-0.5 signal. Pre-fix used
+        // Math.Abs(x - 0.5) * 2, which gave detached thoughts (x=0.1) an
+        // intensity of 0.8 — backwards. Use the proximity score directly:
+        // monotonic increasing for Relatedness, monotonic decreasing (via
+        // 1-x) for the legacy Autonomy fallback's valenceNeutrality.
+        var valenceIntensity = Math.Clamp(relationalValence, 0f, 1f); // [0, 1]
 
-        // Inverse: high when valence is near neutral.
+        // Inverse: high when thought is NOT about the contact.
         var valenceNeutrality = 1f - valenceIntensity; // [0, 1]
 
-        var warmthAbove = Math.Max(0f, emotions.Warmth - emotions.WarmthBaseline);
-        var playAbove   = Math.Max(0f, emotions.Playfulness - emotions.PlayfulnessBaseline);
-        var positiveRelationalImpact = Math.Min(1f, (warmthAbove + playAbove) * 1.5f);
-
-        // ── Relatedness — preserved from original Score() composition ──────
-        // relevance × 0.45 + novelty × 0.30 + impact × 0.25, mapped [0,1] → [0.3, 1.5]
-        var relatednessRaw = (valenceIntensity * 0.45f)
-                           + (severity         * 0.30f)
-                           + (positiveRelationalImpact * 0.25f);
+        // ── Relatedness — A.1.5 follow-up (#218, 2026-12-17) ───────────────
+        // Previously: valenceIntensity × 0.45 + severity × 0.30 +
+        // positiveRelationalImpact × 0.25. The impact term was a warm-
+        // feedback input (warmth/play above baseline → emphasize relational
+        // thought → more warmth next cycle → R.4 amplification). A.1.5
+        // Channel 1 flagged this; the term is now removed and the remaining
+        // two inputs rebalance proportionally (0.45/0.75 and 0.30/0.75) so
+        // max raw still hits 1.0 and Relatedness still peaks at 1.5 —
+        // competing fairly with Autonomy/Competence on a non-warm cycle.
+        var relatednessRaw = (valenceIntensity * 0.60f)
+                           + (severity         * 0.40f);
         var relatedness = 0.3f + (relatednessRaw * 1.2f);
 
         // ── Autonomy ───────────────────────────────────────────────────────
