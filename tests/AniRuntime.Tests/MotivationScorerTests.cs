@@ -63,13 +63,18 @@ public class MotivationScorerTests
     }
 
     [Fact]
-    public void Score_WarmthAboveBaseline_IncreasesImpact()
+    public void Score_WarmthAboveBaseline_DoesNotMoveRelatedness()
     {
-        var cold = MakeState(warmth: 0.6f); // at baseline
-        var warm = MakeState(warmth: 0.9f); // above baseline
+        // A.1.5 Channel 1 (#218, 2026-12-17): previously warmth above
+        // baseline amplified Relatedness via positiveRelationalImpact — a
+        // self-output feedback term that created R.4 loop gain. Term is
+        // now removed; warmth/playfulness should NOT affect Relatedness.
+        var cold = MakeState(warmth: 0.6f, playfulness: 0.5f); // at baselines
+        var warm = MakeState(warmth: 0.9f, playfulness: 0.9f); // above baselines
         var scoreCold = MotivationScorer.Score(0.7f, 0.5f, cold);
         var scoreWarm = MotivationScorer.Score(0.7f, 0.5f, warm);
-        scoreWarm.Should().BeGreaterThan(scoreCold);
+        scoreWarm.Should().Be(scoreCold,
+            "warmth/playfulness above baseline must not feed back into Relatedness");
     }
 
     // ── Feature 42 Phase 2a — ScoreVector three-axis output ─────────────────
