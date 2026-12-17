@@ -920,7 +920,12 @@ public class ReflectionPhase
                 .ConfigureAwait(false);
             mentionCount = mentions.Count;
 
-            anyChanged = ApplyArcMentions(characterState, mentions, now);
+            // Issue #217: clamp arc freshness to the window's newest
+            // evidence, not wall-clock now. Prevents stale-pool bump
+            // (a two-week-old thought re-entering the substrate shouldn't
+            // keep bumping LastTouchedAt → Active forever).
+            var substrateNewest = thoughts.Max(t => t.OccurredAt);
+            anyChanged = ApplyArcMentions(characterState, mentions, substrateNewest);
         }
 
         var transitioned = ApplyArcStallAndCap(characterState, now, stallThreshold, maxActive);
@@ -943,10 +948,18 @@ public class ReflectionPhase
     /// <paramref name="characterState"/>'s OngoingArcs list. Internal so
     /// tests pin the matching + completion discipline without an LLM hop.
     /// </summary>
+    /// <param name="evidenceTimestamp">
+    /// Issue #217: the newest <c>OccurredAt</c> in the substrate window
+    /// the extractor saw. Used as both <c>LastTouchedAt</c> on updates
+    /// and <c>StartedAt</c>/<c>LastTouchedAt</c> on creation. Clamping to
+    /// substrate age — not wall clock — prevents a stale pooled thought
+    /// from bumping an arc indefinitely while the extractor keeps
+    /// mentioning it.
+    /// </param>
     internal static bool ApplyArcMentions(
         CharacterStateDoc characterState,
         IReadOnlyList<ArcMention> mentions,
-        DateTimeOffset now)
+        DateTimeOffset evidenceTimestamp)
     {
         if (mentions is null || mentions.Count == 0) return false;
 
@@ -963,7 +976,7 @@ public class ReflectionPhase
 
             if (existing is not null)
             {
-                existing.LastTouchedAt = now;
+                existing.LastTouchedAt = evidenceTimestamp;
                 if (!string.IsNullOrWhiteSpace(m.Summary))
                     existing.Summary = m.Summary;
                 if (m.IsCompletion)
@@ -979,8 +992,8 @@ public class ReflectionPhase
                 characterState.OngoingArcs.Add(new ArcState
                 {
                     Name          = m.Name,
-                    StartedAt     = now,
-                    LastTouchedAt = now,
+                    StartedAt     = evidenceTimestamp,
+                    LastTouchedAt = evidenceTimestamp,
                     Summary       = m.Summary ?? string.Empty,
                     Status        = ArcStatus.Active,
                 });

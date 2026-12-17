@@ -124,6 +124,76 @@ public class OngoingArcsMutationTests
         cs.OngoingArcs.Should().ContainSingle();
     }
 
+    // ── Issue #217: LastTouchedAt tracks evidence age, not wall clock ─────
+
+    [Fact]
+    public void ApplyMentions_StaleEvidenceMentionedRepeatedly_LastTouchedStaysAtEvidenceAge()
+    {
+        // Simulate a two-week-old thought re-entering the substrate for N cycles.
+        // Pre-#217, LastTouchedAt bumped to each cycle's wall-clock now and the
+        // arc never stalled. Post-#217, LastTouchedAt clamps to the substrate's
+        // newest OccurredAt so the stall gate can eventually fire.
+        var staleEvidenceAt = Now.AddDays(-14);
+        var cs = new CharacterStateDoc();
+        cs.OngoingArcs.Add(new ArcState
+        {
+            Name = "shelf", Status = ArcStatus.Active,
+            LastTouchedAt = staleEvidenceAt,
+        });
+        var mentions = new[] { new ArcMention("shelf", "still at it", null, false) };
+
+        // N cycles of the same stale evidence — the caller passes the
+        // newest substrate OccurredAt each time, which doesn't move.
+        for (var i = 0; i < 5; i++)
+        {
+            ReflectionPhase.ApplyArcMentions(cs, mentions, staleEvidenceAt);
+        }
+
+        cs.OngoingArcs[0].LastTouchedAt.Should().Be(staleEvidenceAt,
+            "re-mention from stale substrate must not advance LastTouchedAt past evidence age");
+
+        // Stall gate must now fire with wall-clock now against the preserved age.
+        ReflectionPhase.ApplyArcStallAndCap(cs, Now, TimeSpan.FromDays(7), maxActive: 10);
+        cs.OngoingArcs[0].Status.Should().Be(ArcStatus.Stalled,
+            "with LastTouchedAt clamped to stale evidence, the stall threshold should trigger");
+    }
+
+    [Fact]
+    public void ApplyMentions_FreshEvidence_LastTouchedAdvances()
+    {
+        var oldEvidenceAt   = Now.AddDays(-10);
+        var freshEvidenceAt = Now.AddHours(-1);
+
+        var cs = new CharacterStateDoc();
+        cs.OngoingArcs.Add(new ArcState
+        {
+            Name = "cookbook", Status = ArcStatus.Active,
+            LastTouchedAt = oldEvidenceAt,
+        });
+        var mentions = new[] { new ArcMention("cookbook", "flipped through it today", null, false) };
+
+        ReflectionPhase.ApplyArcMentions(cs, mentions, freshEvidenceAt);
+
+        cs.OngoingArcs[0].LastTouchedAt.Should().Be(freshEvidenceAt,
+            "fresh substrate evidence should advance LastTouchedAt");
+    }
+
+    [Fact]
+    public void ApplyMentions_NewArc_StartedAtMatchesEvidence()
+    {
+        // StartedAt also clamps to evidence age — an arc that "began" with
+        // a two-week-old thought shouldn't claim to have started now.
+        var evidenceAt = Now.AddDays(-14);
+        var cs = new CharacterStateDoc();
+        var mentions = new[] { new ArcMention("new-thing", "noticed this", null, false) };
+
+        ReflectionPhase.ApplyArcMentions(cs, mentions, evidenceAt);
+
+        cs.OngoingArcs.Should().ContainSingle();
+        cs.OngoingArcs[0].StartedAt.Should().Be(evidenceAt);
+        cs.OngoingArcs[0].LastTouchedAt.Should().Be(evidenceAt);
+    }
+
     // ── ApplyArcStallAndCap ────────────────────────────────────────────────
 
     [Fact]
