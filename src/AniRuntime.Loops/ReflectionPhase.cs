@@ -976,7 +976,15 @@ public class ReflectionPhase
 
             if (existing is not null)
             {
-                existing.LastTouchedAt = evidenceTimestamp;
+                // PR #224 Copilot review (2026-12-17): take max of existing
+                // and evidence so a later window with older substrate can't
+                // regress LastTouchedAt — Option A in issue #217 is spelled
+                // explicitly as max(LastTouchedAt, evidence). Dropping the
+                // max in favor of a bare clamp would let an arc's freshness
+                // move backwards, triggering premature stall or losing
+                // soft-cap priority against legitimately-more-recent arcs.
+                if (evidenceTimestamp > existing.LastTouchedAt)
+                    existing.LastTouchedAt = evidenceTimestamp;
                 if (!string.IsNullOrWhiteSpace(m.Summary))
                     existing.Summary = m.Summary;
                 if (m.IsCompletion)

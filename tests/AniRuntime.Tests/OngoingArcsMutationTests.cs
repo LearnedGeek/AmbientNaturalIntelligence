@@ -179,6 +179,30 @@ public class OngoingArcsMutationTests
     }
 
     [Fact]
+    public void ApplyMentions_OlderEvidenceAfterNewer_LastTouchedDoesNotRegress()
+    {
+        // PR #224 Copilot review: if a later cycle's window happens to be
+        // older than a previously-processed window, LastTouchedAt must not
+        // move backwards. Option A in issue #217 is spelled max(existing,
+        // evidence) for exactly this case.
+        var newerAt = Now.AddHours(-1);
+        var olderAt = Now.AddDays(-5);
+
+        var cs = new CharacterStateDoc();
+        cs.OngoingArcs.Add(new ArcState
+        {
+            Name = "shelf", Status = ArcStatus.Active,
+            LastTouchedAt = newerAt,
+        });
+        var mentions = new[] { new ArcMention("shelf", "still at it", null, false) };
+
+        ReflectionPhase.ApplyArcMentions(cs, mentions, olderAt);
+
+        cs.OngoingArcs[0].LastTouchedAt.Should().Be(newerAt,
+            "a later window with older evidence must not regress LastTouchedAt");
+    }
+
+    [Fact]
     public void ApplyMentions_NewArc_StartedAtMatchesEvidence()
     {
         // StartedAt also clamps to evidence age — an arc that "began" with
