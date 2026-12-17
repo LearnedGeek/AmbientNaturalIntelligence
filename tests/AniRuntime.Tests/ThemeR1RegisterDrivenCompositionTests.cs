@@ -74,6 +74,11 @@ public class ThemeR1RegisterDrivenCompositionTests
     [InlineData("Longing",      RegisterPromptVariant.HonestEdge)]
     [InlineData("Yearning",     RegisterPromptVariant.HonestEdge)]
     [InlineData("Hurt",         RegisterPromptVariant.HonestEdge)]
+    // Canonical Resilience is intentionally unmapped — steadfast-under-
+    // adversity doesn't cleanly fit any current variant. Pinned here so
+    // the documented fallback behavior is caught if it drifts. Filed as
+    // follow-up for a focused call (#220 thread).
+    [InlineData("Resilience",   RegisterPromptVariant.DefaultWarm)]
     // Legacy aliases (pre-canonical taxonomy).
     [InlineData("Desire",       RegisterPromptVariant.DefaultWarm)]
     [InlineData("Wistful",      RegisterPromptVariant.Reflective)]
