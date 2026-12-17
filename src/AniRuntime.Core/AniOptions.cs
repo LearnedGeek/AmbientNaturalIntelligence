@@ -396,7 +396,7 @@ public class AniOptions
     // which rule contributes more to the floor if the combined test moves
     // the register distribution. See spec/ANI-Life-Engine-Design.md
     // §6 Candidate A.−1.
-    public bool ContributionTrajectoryEnabled { get; set; } = true;
+    public bool ContributionTrajectoryEnabled { get; set; } = false;
 
     // Theme J Phase J.1 (Apr 27, 2026): strip the decision-stage reasoning
     // pipe from outreach composition. When this flag is FALSE (the default
