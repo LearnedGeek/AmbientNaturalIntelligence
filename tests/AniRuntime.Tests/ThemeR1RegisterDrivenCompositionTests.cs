@@ -63,18 +63,24 @@ public class ThemeR1RegisterDrivenCompositionTests
     // ── RegisterPromptVariant.Select mapping ─────────────────────────────
 
     [Theory]
-    [InlineData("Tenderness",  RegisterPromptVariant.DefaultWarm)]
-    [InlineData("Playfulness", RegisterPromptVariant.DefaultWarm)]
-    [InlineData("Delight",     RegisterPromptVariant.DefaultWarm)]
-    [InlineData("Curiosity",   RegisterPromptVariant.DefaultWarm)]
-    [InlineData("Desire",      RegisterPromptVariant.DefaultWarm)]
-    [InlineData("Wistful",     RegisterPromptVariant.Reflective)]
-    [InlineData("Existential", RegisterPromptVariant.Reflective)]
-    [InlineData("Frustration", RegisterPromptVariant.HonestEdge)]
-    [InlineData("Longing",     RegisterPromptVariant.HonestEdge)]
-    [InlineData("Yearning",    RegisterPromptVariant.HonestEdge)]
-    [InlineData(null,          RegisterPromptVariant.DefaultWarm)]
-    [InlineData("",            RegisterPromptVariant.DefaultWarm)]
+    // Canonical RegisterFamily names (QwenRegisterClassifier output).
+    [InlineData("Tenderness",   RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Playfulness",  RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Delight",      RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Curiosity",    RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Warmth",       RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Existential",  RegisterPromptVariant.Reflective)]
+    [InlineData("Concern",      RegisterPromptVariant.Reflective)]
+    [InlineData("Longing",      RegisterPromptVariant.HonestEdge)]
+    [InlineData("Yearning",     RegisterPromptVariant.HonestEdge)]
+    [InlineData("Hurt",         RegisterPromptVariant.HonestEdge)]
+    // Legacy aliases (pre-canonical taxonomy).
+    [InlineData("Desire",       RegisterPromptVariant.DefaultWarm)]
+    [InlineData("Wistful",      RegisterPromptVariant.Reflective)]
+    [InlineData("Frustration",  RegisterPromptVariant.HonestEdge)]
+    // Null / unrecognized fallback.
+    [InlineData(null,           RegisterPromptVariant.DefaultWarm)]
+    [InlineData("",             RegisterPromptVariant.DefaultWarm)]
     [InlineData("Unclassified", RegisterPromptVariant.DefaultWarm)]
     public void Select_MapsRegisterToVariantKey(string? register, string expectedVariant)
     {

@@ -31,22 +31,22 @@ public static class RegisterPromptVariant
     /// <summary>
     /// Default-warm shape. Existing prompts. Used when register is null
     /// (cold start, non-hybrid path) or when register is in the warm
-    /// family (Tenderness, Playfulness, Delight, Curiosity, Desire).
+    /// family (Tenderness, Playfulness, Delight, Curiosity, Warmth).
     /// </summary>
     public const string DefaultWarm = "default_warm";
 
     /// <summary>
     /// Quieter, more reflective, less performative shape. Used when
-    /// register is Wistful or Existential — registers that don't suit
-    /// the warm-text default.
+    /// register is Concern, Existential, or the legacy Wistful — quieter
+    /// registers that don't suit the warm-text default.
     /// </summary>
     public const string Reflective = "reflective";
 
     /// <summary>
-    /// Honest hard-edge shape. Used when register is Frustration, Longing,
-    /// or Yearning — registers where warm framing would feel false or
-    /// (in Yearning's case) would re-amplify the warm-forward-reaching
-    /// loop that register itself describes.
+    /// Honest hard-edge shape. Used when register is Hurt, Longing, or
+    /// Yearning — registers where warm framing would feel false or (in
+    /// Yearning's case) would re-amplify the warm-forward-reaching loop
+    /// that register itself describes.
     /// </summary>
     public const string HonestEdge = "honest_edge";
 
@@ -61,14 +61,18 @@ public static class RegisterPromptVariant
     /// </summary>
     public static string Select(string? register) => register switch
     {
+        // Canonical RegisterFamily names emitted by QwenRegisterClassifier.
         "Tenderness"  => DefaultWarm,
         "Playfulness" => DefaultWarm,
         "Delight"     => DefaultWarm,
         "Curiosity"   => DefaultWarm,
-        "Desire"      => DefaultWarm,
-        "Wistful"     => Reflective,
+        "Warmth"      => DefaultWarm,
         "Existential" => Reflective,
-        "Frustration" => HonestEdge,
+        // A.1.5 Channel 3 follow-up (#220, 2026-12-17): canonical Concern
+        // was unmapped — "worry/protective anxiety" is a quieter register
+        // that doesn't fit the warm default; Reflective keeps composition
+        // from performing optimism over an anxious signal.
+        "Concern"     => Reflective,
         "Longing"     => HonestEdge,
         // A.1.5 Channel 3 (#220, 2026-12-17): Yearning added v1.5
         // (2026-08-14) but was never wired here — fell through to
@@ -76,6 +80,19 @@ public static class RegisterPromptVariant
         // re-amplifying the warm-forward-reaching register with warm
         // framing. HonestEdge damps that loop.
         "Yearning"    => HonestEdge,
+        // A.1.5 Channel 3 follow-up (#220, 2026-12-17): canonical Hurt
+        // (withdrawal/pain/disappointment) was unmapped; the classifier
+        // normalizes "frustration" to "Hurt" so the legacy "Frustration"
+        // case below is dead for canonical input. Warm framing on Hurt
+        // feels false — HonestEdge is the right shape.
+        "Hurt"        => HonestEdge,
+        // Legacy register names (pre-canonical taxonomy). Preserved as
+        // aliases so any non-normalized input still routes correctly.
+        // QwenRegisterClassifier emits canonical names; these are dead
+        // for the Qwen path but harmless.
+        "Desire"      => DefaultWarm,
+        "Wistful"     => Reflective,
+        "Frustration" => HonestEdge,
         _             => DefaultWarm,
     };
 }
