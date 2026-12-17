@@ -1,8 +1,9 @@
 namespace AniRuntime.Core.Utilities;
 
 /// <summary>
-/// Theme R.1 (2026-05-24, Issue #64) — maps the 9-register taxonomy to a
-/// small set of composition prompt-variant keys. The live consumers are
+/// Theme R.1 (2026-05-24, Issue #64) — maps the register taxonomy (canonical
+/// source: <c>AniRuntime.Core.Models.RegisterFamily</c>) to a small set of
+/// composition prompt-variant keys. The live consumers are
 /// <c>LeanConversationPromptCommand</c> and <c>InnerThoughtPromptCommand</c>,
 /// which each call <c>Select</c> on their respective register input and
 /// branch on the returned key to select between system-prompt template
@@ -50,9 +51,12 @@ public static class RegisterPromptVariant
     public const string HonestEdge = "honest_edge";
 
     /// <summary>
-    /// Map a register name (canonical, from
-    /// <c>ClosedConversationSummarizer.Registers</c> + v1.5
-    /// <c>RegisterFamily.Yearning</c>) to a variant key.
+    /// Map a register name to a variant key. Expected inputs are the
+    /// string-form names of <c>AniRuntime.Core.Models.RegisterFamily</c>
+    /// as emitted by <c>QwenRegisterClassifier</c> (the canonical runtime
+    /// source). <c>ClosedConversationSummarizer.Registers</c> is a 9-entry
+    /// legacy subset used elsewhere; it predates the v1.4 Resilience and
+    /// v1.5 Yearning additions and is not the authoritative input list.
     /// Null / unrecognized → <see cref="DefaultWarm"/>.
     /// </summary>
     public static string Select(string? register) => register switch
