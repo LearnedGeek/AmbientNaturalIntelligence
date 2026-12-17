@@ -105,11 +105,17 @@ public static class MotivationScorer
         AutonomyWeights? autonomyWeights = null)
     {
         // ── Shared signals used across axes ────────────────────────────────
-        // Distance from neutral valence — high when thought is clearly about
-        // the contact (love or dislike), near zero when thought is detached.
-        var valenceIntensity = Math.Abs(relationalValence - 0.5f) * 2f; // [0, 1]
+        // PR #226 Devin review (2026-12-17): relationalValence is a
+        // proximity-to-caregiver score from InnerThoughtMetadataPromptCommand
+        // (0.0 = detached, 1.0 = deeply tied — see that prompt's valence
+        // rubric), NOT a polarity-around-0.5 signal. Pre-fix used
+        // Math.Abs(x - 0.5) * 2, which gave detached thoughts (x=0.1) an
+        // intensity of 0.8 — backwards. Use the proximity score directly:
+        // monotonic increasing for Relatedness, monotonic decreasing (via
+        // 1-x) for the legacy Autonomy fallback's valenceNeutrality.
+        var valenceIntensity = Math.Clamp(relationalValence, 0f, 1f); // [0, 1]
 
-        // Inverse: high when valence is near neutral.
+        // Inverse: high when thought is NOT about the contact.
         var valenceNeutrality = 1f - valenceIntensity; // [0, 1]
 
         // ── Relatedness — A.1.5 follow-up (#218, 2026-12-17) ───────────────
