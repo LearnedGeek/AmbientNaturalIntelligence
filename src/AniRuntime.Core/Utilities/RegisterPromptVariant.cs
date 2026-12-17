@@ -42,14 +42,17 @@ public static class RegisterPromptVariant
     public const string Reflective = "reflective";
 
     /// <summary>
-    /// Honest hard-edge shape. Used when register is Frustration or
-    /// Longing — registers where warm framing would feel false.
+    /// Honest hard-edge shape. Used when register is Frustration, Longing,
+    /// or Yearning — registers where warm framing would feel false or
+    /// (in Yearning's case) would re-amplify the warm-forward-reaching
+    /// loop that register itself describes.
     /// </summary>
     public const string HonestEdge = "honest_edge";
 
     /// <summary>
     /// Map a register name (canonical, from
-    /// <c>ClosedConversationSummarizer.Registers</c>) to a variant key.
+    /// <c>ClosedConversationSummarizer.Registers</c> + v1.5
+    /// <c>RegisterFamily.Yearning</c>) to a variant key.
     /// Null / unrecognized → <see cref="DefaultWarm"/>.
     /// </summary>
     public static string Select(string? register) => register switch
@@ -63,6 +66,12 @@ public static class RegisterPromptVariant
         "Existential" => Reflective,
         "Frustration" => HonestEdge,
         "Longing"     => HonestEdge,
+        // A.1.5 Channel 3 (#220, 2026-12-17): Yearning added v1.5
+        // (2026-08-14) but was never wired here — fell through to
+        // DefaultWarm for ~42% of cycles (Dec 2026 observation),
+        // re-amplifying the warm-forward-reaching register with warm
+        // framing. HonestEdge damps that loop.
+        "Yearning"    => HonestEdge,
         _             => DefaultWarm,
     };
 }

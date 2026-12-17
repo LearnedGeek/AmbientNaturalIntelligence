@@ -72,6 +72,7 @@ public class ThemeR1RegisterDrivenCompositionTests
     [InlineData("Existential", RegisterPromptVariant.Reflective)]
     [InlineData("Frustration", RegisterPromptVariant.HonestEdge)]
     [InlineData("Longing",     RegisterPromptVariant.HonestEdge)]
+    [InlineData("Yearning",    RegisterPromptVariant.HonestEdge)]
     [InlineData(null,          RegisterPromptVariant.DefaultWarm)]
     [InlineData("",            RegisterPromptVariant.DefaultWarm)]
     [InlineData("Unclassified", RegisterPromptVariant.DefaultWarm)]
