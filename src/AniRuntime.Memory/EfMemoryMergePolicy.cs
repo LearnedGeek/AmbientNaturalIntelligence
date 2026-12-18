@@ -117,10 +117,16 @@ public sealed class EfMemoryMergePolicy : IMemoryMergePolicy
             // character-seed Mia record and a (hypothetical) user-typed Mia record
             // should not collapse — same content, different origin/trust tier.
             // Null SourceName matches null SourceName (EF Core translates correctly).
+            // #203 (2026-12-17): Validity == "valid" filter prevents a new
+            // genuine thought whose content exactly matches a quarantined
+            // scaffold-echo row from being skipped as a duplicate — which
+            // would otherwise orphan the new thought entirely (no insert,
+            // no merge; the valid thought simply disappears).
             var existing = await db.Memories
                 .Where(m => m.Type == record.Type
                          && m.Content == record.Content
                          && m.SourceName == record.SourceName
+                         && m.Validity == "valid"
                          && m.Id != record.Id)
                 .OrderBy(m => m.CreatedAt)
                 .Select(m => (Guid?)m.Id)
@@ -143,9 +149,14 @@ public sealed class EfMemoryMergePolicy : IMemoryMergePolicy
 
         try
         {
+            // #203 (2026-12-17): Validity == "valid" filter prevents merge
+            // selection of quarantined rows. Without it, MergeAsync would
+            // overwrite a quarantined scaffold-echo's content with a new
+            // valid thought while preserving the quarantined validity —
+            // the new thought becomes unretrievable (silently discarded).
             await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var rows = await db.Memories
-                .Where(m => m.Type == record.Type && m.Embedding != null)
+                .Where(m => m.Type == record.Type && m.Embedding != null && m.Validity == "valid")
                 .OrderByDescending(m => m.OccurredAt)
                 .Take(50)
                 .Select(m => new { m.Id, m.Content, m.Embedding })

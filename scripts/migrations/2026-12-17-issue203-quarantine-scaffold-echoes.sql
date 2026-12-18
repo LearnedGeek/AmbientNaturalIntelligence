@@ -20,8 +20,10 @@
 --   paren_scaffold      13 records   2026-11-09 → 2026-11-19
 --   directive_fragment  12 records   2026-07-24 → 2026-11-04
 --   allcaps_body         7 records   2026-08-27 → 2026-11-04
+--   bracket_is_form      1 record    2026-11-10  (Copilot round 1)
+--   current_memory_pfx   1 record    2026-11-14  (Copilot round 1)
 --   bracket_scaffold     1 record    2026-12-12
---   total (deduped)     88 records
+--   total (deduped)     90 records
 --
 -- Signatures are case-sensitive (SQLite PRAGMA case_sensitive_like = ON) so
 -- genuine inner thoughts that happen to use "Your current mood is …" as
@@ -43,7 +45,9 @@ UPDATE memories
  WHERE validity = 'valid'
    AND (content LIKE 'YOUR CURRENT MOOD%'
      OR content LIKE '[Your current mood:%'
+     OR content LIKE '[Your current mood is:%'
      OR content LIKE '(Your current mood:%'
+     OR content LIKE 'current memory: (Your current mood:%'
      OR content LIKE 'Let this color%'
      OR content LIKE '%YOUR CURRENT BODY-SENSE%'
      OR content LIKE '%color your message naturally%');
