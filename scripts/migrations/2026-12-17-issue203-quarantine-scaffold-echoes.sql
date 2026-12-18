@@ -52,5 +52,5 @@ UPDATE memories
      OR content LIKE '%YOUR CURRENT BODY-SENSE%'
      OR content LIKE '%color your message naturally%');
 
--- Verification (expect 88 after first run, idempotent on re-run):
+-- Verification (expect 90 after first run, idempotent on re-run):
 -- SELECT validity, COUNT(*) FROM memories GROUP BY validity ORDER BY COUNT(*) DESC;
