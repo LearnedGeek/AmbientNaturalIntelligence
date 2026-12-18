@@ -72,10 +72,16 @@ public sealed class EfMemoryMergePolicy : IMemoryMergePolicy
             var windowSince = DateTimeOffset.UtcNow.AddHours(-_options.RuminationWindowHours);
             await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
+            // #203 (2026-12-17): Validity == "valid" filter prevents quarantined
+            // scaffold-echo rows from inflating the rumination false-positive
+            // rate. Without it, a new genuine thought whose embedding is near
+            // any of the 90 quarantined "YOUR CURRENT MOOD..." rows would be
+            // dropped as repetition.
             var recent = await db.Memories
                 .Where(m => m.Type == record.Type
                          && m.Embedding != null
-                         && m.OccurredAt >= windowSince)
+                         && m.OccurredAt >= windowSince
+                         && m.Validity == "valid")
                 .OrderByDescending(m => m.OccurredAt)
                 .Take(20)
                 .Select(m => m.Embedding)

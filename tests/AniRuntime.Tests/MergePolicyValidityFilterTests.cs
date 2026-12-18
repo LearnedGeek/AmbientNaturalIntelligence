@@ -150,6 +150,79 @@ public class MergePolicyValidityFilterTests
     }
 
     [Fact]
+    public async Task IsRumination_ExcludesQuarantinedRows()
+    {
+        // 3 quarantined rows at near-identical embedding would normally
+        // cluster at similarity ≥ 0.75 and trip the rumination guard
+        // (cluster-min-size = 3). With the Validity=='valid' filter,
+        // they are excluded from the recency window and a fresh thought
+        // at the same embedding is NOT flagged as rumination.
+        using var factory = InMemoryFactory();
+        var policy = CreatePolicy(factory);
+
+        var embedding = new float[] { 1.0f, 0.0f, 0.0f };
+
+        await using (var seed = await factory.CreateDbContextAsync())
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                seed.Memories.Add(Seed(
+                    $"[Your current mood is: quiet ache #{i}]",
+                    "invalid_scaffold_echo", embedding));
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var newThought = new MemoryRecord
+        {
+            Id         = Guid.NewGuid(),
+            Type       = MemoryType.InnerThought,
+            Content    = "A fresh, unrelated thought that happens to align with scaffold embeddings.",
+            Embedding  = embedding,
+            OccurredAt = DateTimeOffset.UtcNow,
+        };
+
+        var isRumination = await policy.IsRuminationAsync(newThought);
+
+        isRumination.Should().BeFalse(
+            "quarantined scaffold-echo rows must not count toward the rumination cluster — "
+            + "otherwise a genuine new thought gets dropped as repetition of quarantined content. Issue #203.");
+    }
+
+    [Fact]
+    public async Task IsRumination_FlagsClusterOfValidRows()
+    {
+        // Negative control: 3 valid rows at matching embedding DO trip rumination.
+        // Proves the filter is validity-scoped, not a global disable.
+        using var factory = InMemoryFactory();
+        var policy = CreatePolicy(factory);
+
+        var embedding = new float[] { 1.0f, 0.0f, 0.0f };
+
+        await using (var seed = await factory.CreateDbContextAsync())
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                seed.Memories.Add(Seed($"thought {i}", "valid", embedding));
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        var newThought = new MemoryRecord
+        {
+            Id         = Guid.NewGuid(),
+            Type       = MemoryType.InnerThought,
+            Content    = "another thought at the same embedding",
+            Embedding  = embedding,
+            OccurredAt = DateTimeOffset.UtcNow,
+        };
+
+        var isRumination = await policy.IsRuminationAsync(newThought);
+
+        isRumination.Should().BeTrue("valid clusters still trigger the rumination guard");
+    }
+
+    [Fact]
     public async Task FindExactContentDuplicate_ExcludesQuarantinedRows()
     {
         // If a new valid thought's exact content string matches a quarantined
