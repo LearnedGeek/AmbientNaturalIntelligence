@@ -65,10 +65,22 @@ public class MemoryEntity
 
     /// <summary>
     /// Issue #62 (2026-05-23) — substrate-correction propagation for `///tag`
-    /// walk-back. Values: <c>"valid"</c> (default, surfaces in retrieval) or
-    /// <c>"invalid_confabulation"</c> (excluded from default retrieval; preserved
-    /// for audit/paper-figure comparison). Mirrors the J.5h <c>validity</c>
-    /// column pattern on <c>closed_conversation_records</c>.
+    /// walk-back. Values:
+    /// <list type="bullet">
+    ///   <item><c>"valid"</c> (default, surfaces in retrieval)</item>
+    ///   <item><c>"invalid_confabulation"</c> — Issue #62; ///tag walk-back</item>
+    ///   <item><c>"invalid_persona_lock"</c> — persona-lock cleanup</item>
+    ///   <item><c>"invalid_scaffold_echo"</c> — Issue #203; records where the
+    ///       inner-thought generator echoed its prompt scaffolding verbatim
+    ///       (mood/body-sense templates). Quarantined 2026-12-17 via
+    ///       <c>scripts/migrations/2026-12-17-issue203-quarantine-scaffold-echoes.sql</c>
+    ///       after PR #205 + PR #206 reduced the leak rate from ~20/month to
+    ///       ~1/month.</item>
+    /// </list>
+    /// Any value other than <c>"valid"</c> is excluded from default retrieval;
+    /// records are preserved (not deleted) for audit / paper-figure comparison.
+    /// Mirrors the J.5h <c>validity</c> column pattern on
+    /// <c>closed_conversation_records</c>.
     /// </summary>
     [Column("validity")]
     public string Validity { get; set; } = "valid";
