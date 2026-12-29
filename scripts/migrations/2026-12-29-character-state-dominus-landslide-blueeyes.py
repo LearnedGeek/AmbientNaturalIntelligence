@@ -4,6 +4,16 @@ Companion to 2026-12-28-anchored-tier-audit.sql — removes three entries from
 the persisted `character_state.json` blob so BuildCharacterSeedFacts does not
 resurrect quarantined records on service restart.
 
+⚠️  STOP THE ANI SERVICE BEFORE RUNNING AGAINST A LIVE DB, OR RUN AGAINST A
+    SNAPSHOT. ReflectionPhase.cs:652-656 saves the whole character_state
+    document after mutating it; a cycle that loaded the pre-patch state and
+    saves AFTER this script's write would silently overwrite the patch.
+
+    Original 2026-12-29 live run succeeded because no cycle happened to be
+    in the save window — verified post-hoc by querying prod 3+ hours later
+    (entries still absent). Do NOT rely on that empirical luck for future
+    runs.
+
 Background
 ----------
 On 2026-12-28 we flipped two anchored-tier records to invalid_confabulation
