@@ -238,8 +238,15 @@ public class ContextBuilder
         // fatigue decays weight next cycle and the full anchored set rotates
         // through over time. Fail-open: a failed bump leaves counters stale
         // but doesn't prevent composition. Null cap → disabled (pre-fix behavior).
+        // Conversation-mode gate (Devin review, 2026-12-31): the reply pipeline
+        // also calls BuildContextSnapshotAsync and uses retrieval.AnchoredMemories
+        // in full for confab-detector + voice-reply. The inner-thought composer
+        // is the only consumer of AnchoredMemoriesForComposition, so sampling
+        // + exposure bumps in conversation mode would produce phantom bumps for
+        // records no inner-thought ever renders.
         List<MemoryRecord>? anchoredForComposition = null;
-        if (_aniOptions.InnerThoughtAnchoredRenderCapPerVoice is > 0
+        if (!conversationMode
+            && _aniOptions.InnerThoughtAnchoredRenderCapPerVoice is > 0
             && retrieval.AnchoredMemories.Count > 0)
         {
             var cap = _aniOptions.InnerThoughtAnchoredRenderCapPerVoice.Value;
@@ -248,7 +255,13 @@ public class ContextBuilder
             var contactName = state.CharacterState.PrimaryContactName;
 
             anchoredForComposition = AnchoredMemorySampler
-                .SampleByVoice(retrieval.AnchoredMemories, contactName, topicValence, cap, DateTimeOffset.UtcNow)
+                .SampleByVoice(
+                    retrieval.AnchoredMemories,
+                    contactName,
+                    topicValence,
+                    cap,
+                    DateTimeOffset.UtcNow,
+                    fatigueEnabled: _aniOptions.FatigueDecayEnabled)
                 .ToList();
 
             if (_aniOptions.FatigueDecayEnabled

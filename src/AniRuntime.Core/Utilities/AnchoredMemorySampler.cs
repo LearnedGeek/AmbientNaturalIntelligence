@@ -39,13 +39,22 @@ public static class AnchoredMemorySampler
     /// When <paramref name="capPerVoice"/> is zero or negative, returns the
     /// input unchanged (pre-cap / disabled behavior).
     /// </para>
+    ///
+    /// <para>
+    /// When <paramref name="fatigueEnabled"/> is false, the fatigue axis of the
+    /// composite is forced to 1.0 (neutral) by passing zero exposure to the
+    /// scorer — persisted exposure history does not influence ranking. Keeps
+    /// the opt-out a clean kill-switch instead of letting saved history keep
+    /// downranking records until it wears off.
+    /// </para>
     /// </summary>
     public static IReadOnlyList<MemoryRecord> SampleByVoice(
         IReadOnlyList<MemoryRecord> anchored,
         string? anchoredContactName,
         IReadOnlyDictionary<string, float> topicValence,
         int capPerVoice,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool fatigueEnabled = true)
     {
         if (anchored is null || anchored.Count == 0) return Array.Empty<MemoryRecord>();
         if (capPerVoice <= 0) return anchored;
@@ -60,8 +69,8 @@ public static class AnchoredMemorySampler
                     importance: m.Importance,
                     content: m.Content,
                     topicValence: tv,
-                    exposureCount: m.ExposureCount,
-                    lastExposedAt: m.LastExposedAt,
+                    exposureCount: fatigueEnabled ? m.ExposureCount : 0,
+                    lastExposedAt: fatigueEnabled ? m.LastExposedAt : null,
                     now: now))
                 .Take(capPerVoice))
             .ToList();
