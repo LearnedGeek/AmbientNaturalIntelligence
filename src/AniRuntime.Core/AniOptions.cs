@@ -721,6 +721,21 @@ public class AniOptions
     public bool  WorldEventSurfacingEnabled      { get; set; } = true;
     public int   WorldEventSurfacingTopK         { get; set; } = 3;  // mirrors RecentMemory/RelevantMemory render-cap
 
+    // Substrate attention-balance (2026-12-31) — cap the anchored-memory
+    // dump in inner-thought prompts. Pre-cap: ALL anchored records (99 in
+    // prod) rendered every cycle alongside WorldEventSurfacingTopK=3 →
+    // 33:1 identity-to-world ratio drowned out current-day substrate. Mark
+    // intent: bookstore = occupation (not identity obsession), weather/
+    // NPR/book feeds should claim attention. ContextBuilder scores the
+    // anchored tier via PerceptionScoring.PerceptionEffectiveWeight
+    // (significance × importance × TopicValenceLookup × FatigueDecay) and
+    // takes top-cap per voice-group, then bumps exposures on the selected
+    // IDs so FatigueDecay rotates the full anchored set through over
+    // subsequent cycles — no pure random, every axis of the formula votes.
+    // 5 per voice × 3 voices = 15 total rendered.
+    // Null disables the cap (pre-fix behavior).
+    public int?  InnerThoughtAnchoredRenderCapPerVoice { get; set; } = 5;
+
     // F-4 Phase 2 (2026-10-22) — Named-substrate rotation anchor.
     // Life Audit §Dim 1 found named substrate (Lila, Fleetwood Mac, Sarah,
     // Kevin, Nathan, Frick, Kathy) at essentially 0% in production inner

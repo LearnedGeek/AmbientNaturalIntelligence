@@ -171,7 +171,14 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
             sections.Add("If it feels relevant, reflect on how you're feeling and why — the way a person would notice their own mood. Don't force it if there's nothing to say.");
         }
 
-        if (snapshot.AnchoredMemories.Count > 0)
+        // Substrate attention-balance (2026-12-31): prefer the capped
+        // composition subset when ContextBuilder populated it (scored via
+        // PerceptionScoring + per-voice sampled + exposures bumped). Fall
+        // back to the full snapshot pool when the cap is disabled.
+        var anchoredForRender = snapshot.AnchoredMemoriesForComposition is { Count: > 0 }
+            ? (IReadOnlyList<MemoryRecord>)snapshot.AnchoredMemoriesForComposition
+            : snapshot.AnchoredMemories;
+        if (anchoredForRender.Count > 0)
         {
             // F-1 Phase 7 (2026-08-19) — split the pre-Phase-7 single-heading
             // anchored dump into three voice-grouped headings. Closes #63 —
@@ -195,7 +202,7 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
             // The F-1 Phase 7 heading grouping is PRESERVED — this fix is
             // additive: heading + per-line tags together.
             var anchoredContact = string.IsNullOrWhiteSpace(cs.PrimaryContactName) ? null : cs.PrimaryContactName;
-            var byVoice = snapshot.AnchoredMemories
+            var byVoice = anchoredForRender
                 .GroupBy(m => AnchoredMemoryVoiceClassifier.Classify(m, anchoredContact))
                 .ToDictionary(g => g.Key, g => g.ToList());
 

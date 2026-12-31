@@ -61,8 +61,22 @@ public class ContextSnapshot
     /// <summary>
     /// Feature 16: Foundation memories that never fade — always present in context
     /// regardless of semantic relevance. Prepended as a compact relationship foundation block.
+    /// Consumers that need the FULL anchored pool (confabulation-detector knowledge base,
+    /// voice reply) read from here. Composers that render into the LLM prompt should
+    /// prefer <see cref="AnchoredMemoriesForComposition"/> when it is non-null — that
+    /// field is the substrate-aware capped subset.
     /// </summary>
     public List<MemoryRecord> AnchoredMemories { get; set; } = new();
+
+    /// <summary>
+    /// Substrate attention-balance (2026-12-31) — the per-voice capped subset of
+    /// <see cref="AnchoredMemories"/> selected via
+    /// <see cref="Utilities.AnchoredMemorySampler.SampleByVoice"/> for composer rendering.
+    /// Mirrors the perception <see cref="RecentWorldEvents"/> pattern:
+    /// ContextBuilder scores + samples + bumps exposures, then stores the capped set here.
+    /// Null means the cap is disabled (per <c>AniOptions.InnerThoughtAnchoredRenderCapPerVoice</c>).
+    /// </summary>
+    public List<MemoryRecord>? AnchoredMemoriesForComposition { get; set; }
 
     /// <summary>
     /// Feature 18: Reactive withdrawal — true when something hurtful was detected and
