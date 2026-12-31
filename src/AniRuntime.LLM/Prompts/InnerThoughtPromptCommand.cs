@@ -14,7 +14,8 @@ public sealed record InnerThoughtPromptInput(
     int? OngoingArcsTopK = null,
     int? KnownPeopleTopK = null,
     TemporalContext? Temporal = null,
-    bool MotivationEmphasisEnabled = true);
+    bool MotivationEmphasisEnabled = true,
+    int? AnchoredRenderCapPerVoice = null);
 
 /// <summary>
 /// Inner-thought / world-experience prompt for the ambient cognitive cycle.
@@ -199,10 +200,27 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
                 .GroupBy(m => AnchoredMemoryVoiceClassifier.Classify(m, anchoredContact))
                 .ToDictionary(g => g.Key, g => g.ToList());
 
+            // Substrate attention-balance (2026-12-31) — per-voice render cap.
+            // Pre-cap behavior dumped the entire anchored tier (99 records in
+            // prod) into every inner-thought prompt alongside a 3-cap on world
+            // events: a 33:1 identity-to-world ratio that empirically drowned
+            // out current-day feed substrate (weather, RSS, articles — 2.0%
+            // feed references in Dec 30-31 inner thoughts despite 53 RSS + 34
+            // weather records produced in last 7d). Per-voice random sampling
+            // keeps heading-group balance (5 self + 5 Mark + 5 narrative = 15
+            // total) while rotating through the full anchored set over time
+            // (~7 cycles to cover all 99 at cap=15). Null cap preserves the
+            // pre-fix all-inclusive render.
+            var cap = input.AnchoredRenderCapPerVoice;
+            IEnumerable<MemoryRecord> Sample(IEnumerable<MemoryRecord> group) =>
+                cap is > 0
+                    ? group.OrderBy(_ => Random.Shared.Next()).Take(cap.Value)
+                    : group;
+
             if (byVoice.TryGetValue(AnchoredMemoryVoice.AniSelfStatement, out var selfStatements))
             {
                 sections.Add("Part of who you are (always true, never forgotten):");
-                sections.AddRange(selfStatements.Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
+                sections.AddRange(Sample(selfStatements).Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
             }
 
             // Contact-fact heading is only rendered when a contactName is
@@ -211,13 +229,13 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
              && byVoice.TryGetValue(AnchoredMemoryVoice.MarkFactAssertion, out var contactFacts))
             {
                 sections.Add($"Things you know about {anchoredContact}:");
-                sections.AddRange(contactFacts.Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
+                sections.AddRange(Sample(contactFacts).Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
             }
 
             if (byVoice.TryGetValue(AnchoredMemoryVoice.SeedNarrative, out var seedNarrative))
             {
                 sections.Add("Background you can draw from:");
-                sections.AddRange(seedNarrative.Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
+                sections.AddRange(Sample(seedNarrative).Select(m => $"  - {PromptBuilder.FormatMemoryWithTime(m, snapshot.BuiltAt)}"));
             }
 
             // Unclassified-heading fallback DROPPED in PR #117 review-fix

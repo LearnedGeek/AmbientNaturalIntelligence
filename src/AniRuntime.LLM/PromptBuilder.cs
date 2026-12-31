@@ -20,7 +20,8 @@ public static class PromptBuilder
         int? ongoingArcsTopK = null,
         int? knownPeopleTopK = null,
         TemporalContext? temporal = null,
-        bool motivationEmphasisEnabled = true)
+        bool motivationEmphasisEnabled = true,
+        int? anchoredRenderCapPerVoice = null)
         => new Prompts.InnerThoughtPromptCommand()
             .Build(new Prompts.InnerThoughtPromptInput(
                 Snapshot: snapshot,
@@ -31,7 +32,8 @@ public static class PromptBuilder
                 OngoingArcsTopK: ongoingArcsTopK,
                 KnownPeopleTopK: knownPeopleTopK,
                 Temporal: temporal,
-                MotivationEmphasisEnabled: motivationEmphasisEnabled));
+                MotivationEmphasisEnabled: motivationEmphasisEnabled,
+                AnchoredRenderCapPerVoice: anchoredRenderCapPerVoice));
 
 
     /// <summary>
