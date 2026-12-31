@@ -55,7 +55,6 @@ public class InnerThoughtPhase
     private readonly int? _toneValenceTopK;   // F-4 Phase 1.1: null disables injection
     private readonly int? _ongoingArcsTopK;   // F-4 Phase 7:   null disables injection
     private readonly int? _knownPeopleTopK;   // F-4 Phase 6:   null disables injection
-    private readonly int? _anchoredRenderCapPerVoice;    // Substrate attention-balance 2026-12-31: null disables cap
     private readonly bool _namedSubstrateAnchorEnabled;  // F-4 Phase 2
     private readonly ITemporalContextProvider? _temporalContextProvider;  // F-4 Phase 5a
     private readonly int _temporalContextRecentK;                         // F-4 Phase 5a
@@ -120,7 +119,6 @@ public class InnerThoughtPhase
         _knownPeopleTopK = (aniOptions?.Value.KnownPeopleEnabled ?? false)
             ? aniOptions?.Value.KnownPeopleReaderTopK
             : (int?)null;
-        _anchoredRenderCapPerVoice = aniOptions?.Value.InnerThoughtAnchoredRenderCapPerVoice;
         _namedSubstrateAnchorEnabled = aniOptions?.Value.NamedSubstrateAnchorEnabled ?? false;
         _temporalContextEnabled = aniOptions?.Value.TemporalContextEnabled ?? false;
         _temporalContextRecentK = aniOptions?.Value.TemporalContextRecentK ?? 3;
@@ -184,7 +182,7 @@ public class InnerThoughtPhase
         var thoughtPrompt = PromptBuilder.BuildInnerThoughtPrompt(
             snapshot, rendererForPrompt,
             _topicValenceTopK, _namedSubstrateAnchorEnabled, _toneValenceTopK, _ongoingArcsTopK,
-            _knownPeopleTopK, temporal, _motivationEmphasisEnabled, _anchoredRenderCapPerVoice);
+            _knownPeopleTopK, temporal, _motivationEmphasisEnabled);
         // F-2 Phase 1 P5 (2026-08-22, PR #129 review-fix) — WithAttributionKey
         // is safe: preserves empty base system (Modelfile SYSTEM fallback),
         // returns unchanged when history is unattributed, otherwise prepends

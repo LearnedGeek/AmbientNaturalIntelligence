@@ -726,10 +726,13 @@ public class AniOptions
     // prod) rendered every cycle alongside WorldEventSurfacingTopK=3 →
     // 33:1 identity-to-world ratio drowned out current-day substrate. Mark
     // intent: bookstore = occupation (not identity obsession), weather/
-    // NPR/book feeds should claim attention. Cap samples randomly per
-    // voice-group each cycle so (a) the full anchored set still rotates
-    // through over time and (b) no single cycle is dominated by the full
-    // 99-line dump. 5 per voice × 3 voices = 15 total rendered.
+    // NPR/book feeds should claim attention. ContextBuilder scores the
+    // anchored tier via PerceptionScoring.PerceptionEffectiveWeight
+    // (significance × importance × TopicValenceLookup × FatigueDecay) and
+    // takes top-cap per voice-group, then bumps exposures on the selected
+    // IDs so FatigueDecay rotates the full anchored set through over
+    // subsequent cycles — no pure random, every axis of the formula votes.
+    // 5 per voice × 3 voices = 15 total rendered.
     // Null disables the cap (pre-fix behavior).
     public int?  InnerThoughtAnchoredRenderCapPerVoice { get; set; } = 5;
 
