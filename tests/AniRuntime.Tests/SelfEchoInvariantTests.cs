@@ -331,6 +331,27 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_ScaffoldTailWithEmojiOnlyNonScaffoldToken_Passes()
+    {
+        // PR #239 eighth review pass — Devin 🟡. After a shared scaffold
+        // opener, a scaffold-plus-emoji suffix match was rejected as
+        // "content-bearing" because IsScaffoldToken doesn't classify
+        // standalone emoji as scaffold. Tokenize preserves emoji, so
+        // "❤️" survived the n-gram check as a non-scaffold witness —
+        // inflating a register-carrying tail into a false content match.
+        //
+        // Fix: the content-witness must also have a letter or digit.
+        // Emoji carry register, not content, so they no longer qualify.
+        var prior   = "i was just about to go to bed when the power went out. and here we are \u2764\ufe0f";
+        var content = "i was just about to go to the market when you texted. and here we are \u2764\ufe0f";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeTrue(
+            "#239 eighth review — scaffold suffix with only an emoji as non-scaffold token is not content-bearing");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid

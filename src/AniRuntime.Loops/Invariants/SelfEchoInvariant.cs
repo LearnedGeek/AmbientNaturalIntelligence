@@ -483,10 +483,19 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
             // punctuation) classifies scaffold-equivalent when both parts
             // are scaffold. Otherwise "and then...we can go to" would
             // register as content-bearing and reject legit continuations.
+            //
+            // **PR #239 eighth review pass — Devin 🟡.** Also require the
+            // non-scaffold witness to contain a letter or digit. Tokenize
+            // preserves standalone emoji (❤️ isn't in the trim list), and
+            // IsScaffoldToken doesn't classify it as scaffold — so an
+            // otherwise-all-scaffold window like "and here we are ❤️"
+            // would slip through as "content-bearing" on the emoji alone.
+            // Emoji carry register, not content; treat them as non-witness.
             var hasContent = false;
             for (var k = 0; k < threshold; k++)
             {
-                if (!IsScaffoldToken(suffixTokens[i + k]))
+                var t = suffixTokens[i + k];
+                if (!IsScaffoldToken(t) && HasLetterOrDigit(t))
                 {
                     hasContent = true;
                     break;
