@@ -245,6 +245,29 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_SuffixHasBothScaffoldAndContentRuns_FailsOnContentRun()
+    {
+        // PR #239 fourth review pass — Copilot ("scaffold match hides
+        // content match"). ParrotingDetector.Check returns only the
+        // longest match. When a suffix has BOTH a longer scaffold run
+        // and a shorter content-bearing run, the longest (scaffold) is
+        // returned, exempted as low-info, and the content copy slips
+        // through without an iterated re-check.
+        //
+        // Longest scaffold run: "then we can go to the" (6 scaffold tokens).
+        // Content-bearing run: "beneath the porch light tonight" (5 tokens,
+        // not all scaffold — "beneath", "porch", "light", "tonight" carry
+        // content).
+        var prior   = "mmm baby hey yeah i was sipping coffee then we can go to the diner beneath the porch light tonight";
+        var content = "mmm baby hey yeah i was watching rain then we can go to the park beneath the porch light tonight";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 fourth review — must catch content-bearing run when a longer scaffold run coexists in the suffix");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid

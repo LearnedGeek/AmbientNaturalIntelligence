@@ -395,12 +395,48 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // IsLowInformationSharedRun to the suffix match so scaffold tails
         // like "then we can go to" don't trigger remediation when the outer
         // opener exemption itself already honored that rule.
-        var fullNovelSuffix = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
-        var (suffixParrots, _, suffixSharedPhrase) =
-            ParrotingDetector.Check(fullNovelSuffix, prior, VerbatimNGramThreshold);
-        if (suffixParrots && !IsLowInformationSharedRun(suffixSharedPhrase)) return false;
+        //
+        // **2027-01-01 PR #239 fourth review pass — Copilot.** Check returns
+        // only the LONGEST match. If the suffix contains both a scaffold run
+        // and a content-bearing run, scaffold wins, gets exempted, and the
+        // content run slips through (prior "sipping coffee then we can go to
+        // the diner beneath the porch light tonight" vs content "watching
+        // rain then we can go to the park beneath the porch light tonight"
+        // shared both "then we can go to the" (scaffold, longer) AND
+        // "beneath the porch light tonight" (content)). Iterate: if the
+        // match is low-info, mask it with a sentinel and re-check for
+        // another qualifying run. Bounded to prevent runaway.
+        var suffixToCheck = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
+        for (var i = 0; i < 5; i++)
+        {
+            var (suffixParrots, _, suffixSharedPhrase) =
+                ParrotingDetector.Check(suffixToCheck, prior, VerbatimNGramThreshold);
+            if (!suffixParrots) break;
+            if (!IsLowInformationSharedRun(suffixSharedPhrase)) return false;
+            suffixToCheck = MaskFirstOccurrence(suffixToCheck, suffixSharedPhrase!);
+        }
 
         return true;
+    }
+
+    /// <summary>
+    /// Replaces the first case-insensitive occurrence of <paramref name="phrase"/>
+    /// in <paramref name="text"/> with a sentinel token unlikely to appear
+    /// in natural-language priors. Used to strip an already-classified
+    /// low-info scaffold match so a subsequent ParrotingDetector.Check pass
+    /// can surface any remaining content-bearing run in the same suffix.
+    /// Internal for testing.
+    /// </summary>
+    internal static string MaskFirstOccurrence(string text, string phrase)
+    {
+        if (string.IsNullOrEmpty(phrase)) return text;
+        var idx = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return text;
+        // Sentinel: private-use Unicode codepoint. Passes ParrotingDetector.Tokenize
+        // unchanged, will never match real text tokens, single-token so it
+        // can't combine with neighbours into a false n-gram.
+        const string Sentinel = "\uE000masked\uE000";
+        return text.Substring(0, idx) + Sentinel + text.Substring(idx + phrase.Length);
     }
 
     private static bool HasLetterOrDigit(string token)
