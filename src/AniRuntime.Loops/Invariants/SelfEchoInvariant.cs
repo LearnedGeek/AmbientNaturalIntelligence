@@ -357,10 +357,45 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
 
         // The new artifact must have substantive content after the opener
         // (rules out FC-003b byte-identical regen — sharedPhrase IS the
-        // full content there, so no novel suffix exists). Measure on the
-        // normalized suffix so punctuation-only tails don't inflate length.
+        // full content there, so no novel suffix exists).
         if (contentTokens.Length == sharedLen) return false;
-        var novelSuffix = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
-        return novelSuffix.Length >= OpenerNovelSuffixMinChars;
+
+        // **2027-01-01 PR #239 second review pass — Copilot.** Emoji-only
+        // tails (❤️‍🌞✨ 😴💕 😉❤️) survive ParrotingDetector.Tokenize because
+        // the trim-character list doesn't include Unicode symbol classes.
+        // Measuring raw suffix length lets decorative padding satisfy the
+        // novelty threshold on an otherwise byte-identical repeat. Require
+        // substantive tokens (containing at least one letter or digit) in
+        // the novel suffix and measure length only over those.
+        var substantiveSuffix = contentTokens
+            .Skip(sharedLen)
+            .Where(HasLetterOrDigit)
+            .ToArray();
+        if (substantiveSuffix.Length == 0) return false;
+        var novelSuffix = string.Join(' ', substantiveSuffix);
+        if (novelSuffix.Length < OpenerNovelSuffixMinChars) return false;
+
+        // **2027-01-01 PR #239 second review pass — Devin 🟡.** Insert-one-
+        // word-in-middle class: prior "mmm— baby, hey. yeah i left the porch
+        // light on" and content "mmm— baby, hey. yeah i definitely left the
+        // porch light on" share an opener AND an ending. ParrotingDetector
+        // returns the longest match only (opener, tie-broken earlier) so the
+        // ending escaped as "novel suffix." Re-check the normalized suffix
+        // against the prior; if it also carries a qualifying verbatim run,
+        // the "opener + novel" framing is deceptive and we fail through.
+        var (suffixParrots, _, _) =
+            ParrotingDetector.Check(novelSuffix, prior, VerbatimNGramThreshold);
+        if (suffixParrots) return false;
+
+        return true;
+    }
+
+    private static bool HasLetterOrDigit(string token)
+    {
+        foreach (var c in token)
+        {
+            if (char.IsLetterOrDigit(c)) return true;
+        }
+        return false;
     }
 }

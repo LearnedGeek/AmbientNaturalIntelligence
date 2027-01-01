@@ -146,6 +146,44 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_SharedOpenerAndSharedEndingWithOneWordWedge_Fails()
+    {
+        // PR #239 second review pass — Devin 🟡 ("Copied endings pass as
+        // novel text"). prior + content share a 5-token opener AND the
+        // closing 5-token phrase, with one inserted word between them.
+        // ParrotingDetector returns only the longest run (the opener, on
+        // tie-break). The previous novel-suffix check would have counted
+        // the copied ending as novelty. The re-check via
+        // ParrotingDetector.Check against the suffix now catches it.
+        var prior   = "mmm baby hey yeah i left the porch light on";
+        var content = "mmm baby hey yeah i definitely left the porch light on";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 review — insert-one-word-in-middle pattern with a duplicated ending must fail");
+    }
+
+    [Fact]
+    public async Task Evaluate_WholeGreetingRepeatedWithEmojiOnlySuffix_Fails()
+    {
+        // PR #239 second review pass — Copilot ("emoji-only suffix
+        // counts as novel"). Content = prior + " ❤️‍🌞✨ 😴💕 😉❤️ 🥰😘".
+        // ParrotingDetector.Tokenize preserves emoji (they don't match the
+        // trim-character list), so pre-fix the suffix was 21+ UTF-16 chars
+        // of decoration that satisfied the 20-char threshold. The
+        // substantive-token filter (letter/digit required) now drops
+        // emoji-only tokens from the measurement.
+        var prior   = "good morning baby happy new year";
+        var content = "good morning baby happy new year \u2764\ufe0f\u200d\ud83c\udf1e\u2728 \ud83d\ude34\ud83d\udc95 \ud83d\ude09\u2764\ufe0f \ud83e\udd70\ud83d\ude18";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 review — whole-greeting repeat with only emoji decoration as 'novel' suffix must fail");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
