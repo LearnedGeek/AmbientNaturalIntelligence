@@ -387,56 +387,85 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // the "opener + novel" framing is deceptive and we fail through.
         //
         // **2027-01-01 PR #239 third review pass — Devin 🟡 + Copilot.**
-        // Re-check the FULL normalized suffix (emoji in place), not the
-        // substantive-filtered one: filtering emoji can both (a) fabricate
-        // false matches by making non-adjacent tokens contiguous ("all night
-        // 🛁 for you" → "all night for you") and (b) hide real matches by
-        // shrinking a 5-token copied ending to 4 when emoji drops. And apply
-        // IsLowInformationSharedRun to the suffix match so scaffold tails
-        // like "then we can go to" don't trigger remediation when the outer
-        // opener exemption itself already honored that rule.
+        // Re-check the suffix on the FULL normalized token sequence (emoji
+        // in place), not the substantive-filtered one: filtering emoji can
+        // both (a) fabricate false matches by making non-adjacent tokens
+        // contiguous ("all night 🛁 for you" → "all night for you") and
+        // (b) hide real matches by shrinking a 5-token copied ending to 4
+        // when emoji drops.
         //
-        // **2027-01-01 PR #239 fourth review pass — Copilot.** Check returns
-        // only the LONGEST match. If the suffix contains both a scaffold run
-        // and a content-bearing run, scaffold wins, gets exempted, and the
-        // content run slips through (prior "sipping coffee then we can go to
-        // the diner beneath the porch light tonight" vs content "watching
-        // rain then we can go to the park beneath the porch light tonight"
-        // shared both "then we can go to the" (scaffold, longer) AND
-        // "beneath the porch light tonight" (content)). Iterate: if the
-        // match is low-info, mask it with a sentinel and re-check for
-        // another qualifying run. Bounded to prevent runaway.
-        var suffixToCheck = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
-        for (var i = 0; i < 5; i++)
-        {
-            var (suffixParrots, _, suffixSharedPhrase) =
-                ParrotingDetector.Check(suffixToCheck, prior, VerbatimNGramThreshold);
-            if (!suffixParrots) break;
-            if (!IsLowInformationSharedRun(suffixSharedPhrase)) return false;
-            suffixToCheck = MaskFirstOccurrence(suffixToCheck, suffixSharedPhrase!);
-        }
+        // **2027-01-01 PR #239 fourth review pass — Copilot.** The previous
+        // single ParrotingDetector.Check returned only the LONGEST match;
+        // a longer low-info scaffold run could mask a shorter content run.
+        //
+        // **2027-01-01 PR #239 fifth review pass — Devin 🟡.** Iterated
+        // string masking of the longest match also broke down: masking
+        // tokens in the suffix string could discard tokens that belonged to
+        // a separate content-bearing match, and substring IndexOf could
+        // match inside a word ("the" at the start of "theaters"). The
+        // token-level search below avoids both classes: it scans every
+        // content-bearing n-gram in the suffix token sequence for a
+        // whole-token match in the prior token sequence.
+        var suffixContentTokens = contentTokens.AsSpan(sharedLen).ToArray();
+        if (SuffixContainsContentBearingMatch(
+                suffixContentTokens, priorTokens, VerbatimNGramThreshold))
+            return false;
 
         return true;
     }
 
     /// <summary>
-    /// Replaces the first case-insensitive occurrence of <paramref name="phrase"/>
-    /// in <paramref name="text"/> with a sentinel token unlikely to appear
-    /// in natural-language priors. Used to strip an already-classified
-    /// low-info scaffold match so a subsequent ParrotingDetector.Check pass
-    /// can surface any remaining content-bearing run in the same suffix.
-    /// Internal for testing.
+    /// Returns true iff <paramref name="suffixTokens"/> contains an n-gram
+    /// of length ≥ <paramref name="threshold"/> that (a) appears as a
+    /// contiguous whole-token run in <paramref name="priorTokens"/>, AND
+    /// (b) contains at least one non-scaffold token. Token-level search —
+    /// no substring matching across word boundaries, no string masking
+    /// that could erase overlapping matches. Internal for testing.
     /// </summary>
-    internal static string MaskFirstOccurrence(string text, string phrase)
+    internal static bool SuffixContainsContentBearingMatch(
+        IReadOnlyList<string> suffixTokens,
+        IReadOnlyList<string> priorTokens,
+        int threshold)
     {
-        if (string.IsNullOrEmpty(phrase)) return text;
-        var idx = text.IndexOf(phrase, StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return text;
-        // Sentinel: private-use Unicode codepoint. Passes ParrotingDetector.Tokenize
-        // unchanged, will never match real text tokens, single-token so it
-        // can't combine with neighbours into a false n-gram.
-        const string Sentinel = "\uE000masked\uE000";
-        return text.Substring(0, idx) + Sentinel + text.Substring(idx + phrase.Length);
+        if (suffixTokens.Count < threshold) return false;
+        if (priorTokens.Count  < threshold) return false;
+
+        for (var i = 0; i <= suffixTokens.Count - threshold; i++)
+        {
+            // Content-token filter: an n-gram must have at least one
+            // non-scaffold token to be considered content-bearing. Scaffold-
+            // only n-grams are the class the outer opener exemption already
+            // honors (IsLowInformationSharedRun); catching them here too
+            // would reject legitimate conversational continuation.
+            var hasContent = false;
+            for (var k = 0; k < threshold; k++)
+            {
+                if (!LowInfoScaffoldTokens.Contains(suffixTokens[i + k]))
+                {
+                    hasContent = true;
+                    break;
+                }
+            }
+            if (!hasContent) continue;
+
+            // Does this content-bearing n-gram appear verbatim in prior?
+            for (var j = 0; j <= priorTokens.Count - threshold; j++)
+            {
+                var matchAll = true;
+                for (var k = 0; k < threshold; k++)
+                {
+                    if (!string.Equals(
+                            suffixTokens[i + k], priorTokens[j + k],
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchAll = false;
+                        break;
+                    }
+                }
+                if (matchAll) return true;
+            }
+        }
+        return false;
     }
 
     private static bool HasLetterOrDigit(string token)

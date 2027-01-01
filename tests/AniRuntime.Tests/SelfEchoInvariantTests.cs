@@ -268,6 +268,30 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_OverlappingScaffoldAndContentMatches_FailsOnContent()
+    {
+        // PR #239 fifth review pass — Devin 🟡 ("Scaffold masking erases
+        // copied phrases"). The prior commit's string-mask approach would
+        // mask the longest scaffold match but in doing so could also
+        // discard tokens that belonged to a separate content-bearing
+        // match. Token-level search avoids that: each n-gram position is
+        // evaluated independently.
+        //
+        // Longest scaffold run: "then we can go to the" (6 tokens).
+        // Content run OVERLAPPING the scaffold's tail: "can go to the
+        // park" (5 tokens, "park" is content). String-masking the
+        // scaffold would also wipe four tokens of the content run; token-
+        // search considers them independently.
+        var prior   = "mmm baby hey yeah i was sipping coffee then we can go to the diner or maybe can go to the park";
+        var content = "mmm baby hey yeah i was watching rain then we can go to the park";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 fifth review — content-bearing n-gram overlapping a scaffold match must still fire");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
