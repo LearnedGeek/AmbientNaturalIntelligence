@@ -1,3 +1,4 @@
+using System.Text;
 using AniRuntime.Core;
 using AniRuntime.Core.Interfaces;
 using AniRuntime.Core.Models;
@@ -523,11 +524,21 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         return false;
     }
 
+    /// <summary>
+    /// Rune-aware letter-or-digit check. Iterating <see cref="char"/>s
+    /// walks UTF-16 code units, so supplementary-plane letters (e.g. a
+    /// CJK Extension-B ideograph, U+2xxxx) register as a high + low
+    /// surrogate pair — and <see cref="char.IsLetterOrDigit(char)"/>
+    /// returns false for each half separately, so the token falsely
+    /// looks like it carries no letter. Walking <see cref="Rune"/>s
+    /// composes the pair back into one scalar before the check.
+    /// **PR #239 ninth review pass — Devin 🟡.**
+    /// </summary>
     private static bool HasLetterOrDigit(string token)
     {
-        foreach (var c in token)
+        foreach (var rune in token.EnumerateRunes())
         {
-            if (char.IsLetterOrDigit(c)) return true;
+            if (Rune.IsLetterOrDigit(rune)) return true;
         }
         return false;
     }

@@ -352,6 +352,27 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_SupplementaryPlaneLetterInContentWitness_Fails()
+    {
+        // PR #239 ninth review pass — Devin 🟡. HasLetterOrDigit iterated
+        // char (UTF-16 code units). A supplementary-plane letter like
+        // 𝕏 (U+1D54F MATHEMATICAL DOUBLE-STRUCK CAPITAL X) is a surrogate
+        // pair — neither half passes char.IsLetterOrDigit, so the token
+        // falsely looked like it carried no letter, and the copied suffix
+        // slipped through with the scaffold opener exemption.
+        //
+        // Fix uses Rune.EnumerateRunes + Rune.IsLetterOrDigit so the
+        // scalar is re-composed from its surrogate pair before the check.
+        var prior   = "i was just about to call you. and here we are \ud835\udd4f";
+        var content = "i was just about to leave for lunch. and here we are \ud835\udd4f";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 ninth review — a supplementary-plane letter (𝕏) in the repeated tail must count as content");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
