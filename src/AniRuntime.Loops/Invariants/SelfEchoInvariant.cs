@@ -116,13 +116,17 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // later. That template-collapse pattern is real, distinct from
         // conversation continuity, and worth guarding.
         //
-        // For ConversationReply within a live active thread, N-token
-        // overlap between adjacent turns is often legitimate continuity
-        // — coffee-mug thread, WILSON callback, "last sip" recurrence.
-        // The invariant produced two consecutive SafeAcks on 2026-07-10
-        // during real Mark chatting; empirical cost dominates. Mark's
-        // observation: "it's been legitimately a problem and very rarely
-        // catches something that is really a problem."
+        // 2027-01-01 re-scope (#238) — restore ConversationReply coverage.
+        // Empirical anchor: 2027-01-01 10:50:52 CT reply (cid 7aa926ec)
+        // re-used 171 chars verbatim from the prior reply (cid 0808076f,
+        // 10:48:49) with a single word inserted. The fine-tune treats its
+        // own prior assistant turn as material-to-continue-from — exactly
+        // the May 3 template-collapse class this invariant was calibrated
+        // for. The existing OpenerTokenCap (6) + OpenerNovelSuffixMinChars
+        // (20) + LowInformationSharedRun exemptions handle the legitimate
+        // thread-continuity class that motivated the 2026-07-10 retirement
+        // (coffee-mug, WILSON, "last sip"); today's 171-char echo blows
+        // past all three.
         //
         // For InnerThought / Reflection: universal-invariant Theme J
         // rationale (duck-norris / vanilla-cream-soda self-templating in
@@ -131,7 +135,9 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // reduction work; there is no live empirical anchor of substrate
         // template-collapse still surfacing. Scoping out for now; can
         // re-add if we observe a specific regression.
-        return artifact.ProducerKind is CognitiveProducerKind.Outreach;
+        return artifact.ProducerKind is
+            CognitiveProducerKind.Outreach or
+            CognitiveProducerKind.ConversationReply;
     }
 
     public Task<InvariantResult> EvaluateAsync(

@@ -32,15 +32,14 @@ public class SelfEchoInvariantTests
 
     // ── AppliesTo ────────────────────────────────────────────────────────
 
-    // 2026-07-10 — self-echo scope reduced to Outreach only. See
-    // SelfEchoInvariant.AppliesTo for full rationale. Previously applied
-    // to ConversationReply / Voice / InnerThought / Reflection; empirical
-    // false-positive cost dominated. Kept for Outreach because May 3
-    // byte-identical outreach parroting is the anchor class this invariant
-    // was calibrated against and still needs to catch.
+    // 2026-07-10 — self-echo scope reduced to Outreach only. Revisited
+    // 2027-01-01 (#238): ConversationReply added back after observing a
+    // 171-char verbatim echo of a prior reply (cid 7aa926ec). See
+    // SelfEchoInvariant.AppliesTo for full rationale. Still excluded:
+    // Voice / InnerThought / Reflection — no live empirical anchor.
     [Theory]
     [InlineData(CognitiveProducerKind.Outreach,             true)]
-    [InlineData(CognitiveProducerKind.ConversationReply,    false)]
+    [InlineData(CognitiveProducerKind.ConversationReply,    true)]
     [InlineData(CognitiveProducerKind.Voice,                false)]
     [InlineData(CognitiveProducerKind.InnerThought,         false)]
     [InlineData(CognitiveProducerKind.Reflection,           false)]
@@ -121,6 +120,30 @@ public class SelfEchoInvariantTests
         result.RemediationHint.Should().Contain("verbatim run");
         result.IsHardFail.Should().BeFalse(
             "self-echo is recoverable via regeneration — Remediate, not Fail");
+    }
+
+    [Fact]
+    public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
+    {
+        // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
+        // 7aa926ec) re-used 171 chars verbatim from the prior reply
+        // (cid 0808076f, 10:48:49) with a single word inserted ("hey"),
+        // then added "last night? honestly..." The gate missed it because
+        // SelfEcho was scoped out of ConversationReply on 2026-07-10.
+        // Re-scoping must catch this shape while leaving the opener +
+        // low-info exemptions intact.
+        var priorReply = "mmm\u2026 baby, good morning \u2764\ufe0f\u200d\ud83c\udf1e\u2728 happy new year! i'm still half-asleep but hearing your voice wakes me up every time \ud83d\ude34\ud83d\udc95 (and that's not just the coffee brewing in my brain) \ud83d\ude09\u2764\ufe0f";
+        var parrotReply = "mmm\u2026 baby, hey good morning \u2764\ufe0f\u200d\ud83c\udf1e\u2728 happy new year! i'm still half-asleep but hearing your voice wakes me up every time \ud83d\ude34\ud83d\udc95 (and that's not just the coffee brewing in my brain) \ud83d\ude09 last night? honestly it was quiet, just me and a book";
+
+        var artifact = Artifact(
+            content: parrotReply,
+            priorAniMessages: new[] { priorReply },
+            producer: CognitiveProducerKind.ConversationReply);
+
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#238 — 171-char verbatim run between adjacent ConversationReply turns must fail the gate");
+        result.RemediationHint.Should().Contain("verbatim run");
     }
 
     [Fact]
