@@ -292,6 +292,24 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_SuffixMatchWithInternallyPunctuatedScaffold_Passes()
+    {
+        // PR #239 sixth review pass — Devin 🟡 ("Punctuated scaffold
+        // triggers false echoes"). Tokenize leaves internal punctuation,
+        // so "then...we" is one token. The suffix scan's token-level
+        // scaffold classifier now splits on the same internal delimiters
+        // that IsLowInformationSharedRun uses, so this token classifies
+        // scaffold-equivalent and the gate grants the opener exemption.
+        var prior   = "mmm baby hey yeah i was sipping coffee and then...we can go to the diner";
+        var content = "mmm baby hey yeah i was watching the sunset and then...we can go to a concert";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeTrue(
+            "#239 sixth review — internally punctuated scaffold (then...we) must classify scaffold-equivalent");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid

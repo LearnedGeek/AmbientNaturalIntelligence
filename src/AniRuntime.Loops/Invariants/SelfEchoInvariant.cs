@@ -437,10 +437,17 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
             // only n-grams are the class the outer opener exemption already
             // honors (IsLowInformationSharedRun); catching them here too
             // would reject legitimate conversational continuation.
+            //
+            // **PR #239 sixth review pass — Devin 🟡.** Use the same
+            // internal-delimiter split rules as IsLowInformationSharedRun
+            // so a token like "then...we" (Tokenize leaves internal
+            // punctuation) classifies scaffold-equivalent when both parts
+            // are scaffold. Otherwise "and then...we can go to" would
+            // register as content-bearing and reject legit continuations.
             var hasContent = false;
             for (var k = 0; k < threshold; k++)
             {
-                if (!LowInfoScaffoldTokens.Contains(suffixTokens[i + k]))
+                if (!IsScaffoldToken(suffixTokens[i + k]))
                 {
                     hasContent = true;
                     break;
@@ -475,5 +482,29 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
             if (char.IsLetterOrDigit(c)) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Returns true when every sub-part of <paramref name="token"/> (after
+    /// splitting on the same internal delimiters
+    /// <see cref="IsLowInformationSharedRun"/> uses) is in
+    /// <see cref="LowInfoScaffoldTokens"/>. This mirrors the outer
+    /// low-info classifier's rules for a single token, so
+    /// <c>"then...we"</c> (a single Tokenize output whose parts are both
+    /// scaffold) classifies scaffold-equivalent instead of content-bearing.
+    /// Empty / all-punctuation tokens return false (no scaffold parts).
+    /// </summary>
+    internal static bool IsScaffoldToken(string token)
+    {
+        if (string.IsNullOrEmpty(token)) return false;
+        var parts = token.Split(
+            new[] { '.', ',', '!', '?', ';', ':' },
+            StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return false;
+        foreach (var p in parts)
+        {
+            if (!LowInfoScaffoldTokens.Contains(p)) return false;
+        }
+        return true;
     }
 }
