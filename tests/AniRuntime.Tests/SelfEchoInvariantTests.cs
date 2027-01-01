@@ -184,6 +184,67 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_EmojiBetweenPhrasesInSuffix_DoesNotFabricateFalseMatch()
+    {
+        // PR #239 third review pass — Devin 🟡 ("Emoji removal creates
+        // false echoes"). When an emoji sits BETWEEN two phrases in the
+        // suffix, filtering emoji out (as the prior commit did) would
+        // join non-adjacent words and fabricate a 5-token match against
+        // the prior. Fix uses the FULL normalized suffix (emoji intact)
+        // for the parroting re-check so token adjacencies match the raw
+        // content. This test pins the novel-continuation-with-emoji path
+        // as passing.
+        var prior   = "mmm baby hey yeah i waited all night for you. I finally put my phone away at sunrise";
+        var content = "mmm baby hey yeah i booked the room for us. It has a jacuzzi open all night \ud83d\udec1 For you, I will even bring the fancy bath salts";
+        // After emoji-strip: "...open all night for you i will..." would
+        // match prior's "all night for you i" — but that run DOES NOT
+        // exist contiguously in the raw content.
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeTrue(
+            "#239 third review — emoji-separated phrases must not fabricate false parroting matches");
+    }
+
+    [Fact]
+    public async Task Evaluate_EmojiBetweenDuplicatedEnding_StillFailsParroting()
+    {
+        // PR #239 third review pass — Copilot ("emoji filtering hides
+        // copied runs"). prior + content repeat "love you so much ❤️"
+        // verbatim (5 tokens including ❤️). Filtering emoji out (as the
+        // prior commit did) would shrink the shared run to 4 tokens and
+        // let the echo through. Fix uses the FULL normalized suffix
+        // (emoji preserved) so the 5-token match still fires.
+        var prior   = "mmm baby hey yeah i love you so much \u2764\ufe0f";
+        var content = "mmm baby hey yeah i definitely love you so much \u2764\ufe0f";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 third review — duplicated ending that includes an emoji token must still fail");
+    }
+
+    [Fact]
+    public async Task Evaluate_SuffixParrotingRunIsLowInfoScaffold_Passes()
+    {
+        // PR #239 third review pass — Copilot ("suffix re-check bypasses
+        // low-info exemption"). The opener-exemption itself already honors
+        // low-info scaffold runs at the outer layer; the suffix re-check
+        // needs the same exemption. Shared scaffold run "then we can go
+        // to" (all 5 tokens in LowInfoScaffoldTokens) is legitimate
+        // conversational continuity, not template collapse.
+        var prior   = "mmm baby hey yeah i was sipping coffee then we can go to dinner";
+        var content = "mmm baby hey yeah i was watching a spectacular rainbow then we can go to church";
+        // Suffix-vs-prior: "then we can go to" matches (5 scaffold tokens)
+        // — exempt via IsLowInformationSharedRun.
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeTrue(
+            "#239 third review — suffix re-check match that is purely low-info scaffold must pass");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid

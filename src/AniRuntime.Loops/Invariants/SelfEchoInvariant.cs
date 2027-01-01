@@ -365,15 +365,17 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // the trim-character list doesn't include Unicode symbol classes.
         // Measuring raw suffix length lets decorative padding satisfy the
         // novelty threshold on an otherwise byte-identical repeat. Require
-        // substantive tokens (containing at least one letter or digit) in
-        // the novel suffix and measure length only over those.
+        // substantive tokens (containing at least one letter or digit) for
+        // the novelty THRESHOLD; keep the full normalized suffix (emoji
+        // preserved) for the parroting re-check so token adjacencies match
+        // what the user actually sent.
         var substantiveSuffix = contentTokens
             .Skip(sharedLen)
             .Where(HasLetterOrDigit)
             .ToArray();
         if (substantiveSuffix.Length == 0) return false;
-        var novelSuffix = string.Join(' ', substantiveSuffix);
-        if (novelSuffix.Length < OpenerNovelSuffixMinChars) return false;
+        var substantiveSuffixText = string.Join(' ', substantiveSuffix);
+        if (substantiveSuffixText.Length < OpenerNovelSuffixMinChars) return false;
 
         // **2027-01-01 PR #239 second review pass — Devin 🟡.** Insert-one-
         // word-in-middle class: prior "mmm— baby, hey. yeah i left the porch
@@ -383,9 +385,20 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // ending escaped as "novel suffix." Re-check the normalized suffix
         // against the prior; if it also carries a qualifying verbatim run,
         // the "opener + novel" framing is deceptive and we fail through.
-        var (suffixParrots, _, _) =
-            ParrotingDetector.Check(novelSuffix, prior, VerbatimNGramThreshold);
-        if (suffixParrots) return false;
+        //
+        // **2027-01-01 PR #239 third review pass — Devin 🟡 + Copilot.**
+        // Re-check the FULL normalized suffix (emoji in place), not the
+        // substantive-filtered one: filtering emoji can both (a) fabricate
+        // false matches by making non-adjacent tokens contiguous ("all night
+        // 🛁 for you" → "all night for you") and (b) hide real matches by
+        // shrinking a 5-token copied ending to 4 when emoji drops. And apply
+        // IsLowInformationSharedRun to the suffix match so scaffold tails
+        // like "then we can go to" don't trigger remediation when the outer
+        // opener exemption itself already honored that rule.
+        var fullNovelSuffix = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
+        var (suffixParrots, _, suffixSharedPhrase) =
+            ParrotingDetector.Check(fullNovelSuffix, prior, VerbatimNGramThreshold);
+        if (suffixParrots && !IsLowInformationSharedRun(suffixSharedPhrase)) return false;
 
         return true;
     }
