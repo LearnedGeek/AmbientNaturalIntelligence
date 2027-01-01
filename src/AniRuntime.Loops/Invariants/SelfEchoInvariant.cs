@@ -170,30 +170,53 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
                 ParrotingDetector.Check(artifact.Content, prior, VerbatimNGramThreshold);
             if (isParroting)
             {
-                // FC-003 position-aware check (2026-05-14): habitual openers
-                // in active thread continuation are NOT parroting. If the
-                // shared run is short (≤ OpenerTokenCap), positioned at the
-                // start of both messages, AND the new artifact has substantial
-                // novel content after the opener, treat as conversational
-                // continuation and pass. Full-content parrots (FC-003b) and
-                // mid-message verbatim runs still fail.
-                if (IsHabitualOpenerRepetition(artifact.Content, prior, sharedPhrase, sharedLen))
-                    continue;
+                // **PR #239 seventh review pass — Copilot.** When the shared
+                // phrase is at content's start AND the suffix has another
+                // content-bearing match against prior, neither the opener
+                // exemption nor the low-info exemption should rescue. This
+                // check runs BEFORE either exemption so a scaffold-only
+                // opener can't exempt a reply whose body copies prior.
+                //
+                // Empirical anchor: prior "i was just about to leave the
+                // porch light on" + content "i was just about to definitely
+                // leave the porch light on" — ParrotingDetector returns the
+                // scaffold opener "i was just about to" (tie-broken first).
+                // Opener exemption declines (suffix has content copy). But
+                // IsLowInformationSharedRun on the opener exempts it unless
+                // we pre-empt here.
+                if (HasContentBearingSuffixEcho(
+                        artifact.Content, prior, sharedPhrase, sharedLen))
+                {
+                    // Fall through to Fail below. Diagnostic + hint emit as
+                    // for any other parroting rejection.
+                }
+                else
+                {
+                    // FC-003 position-aware check (2026-05-14): habitual openers
+                    // in active thread continuation are NOT parroting. If the
+                    // shared run is short (≤ OpenerTokenCap), positioned at the
+                    // start of both messages, AND the new artifact has substantial
+                    // novel content after the opener, treat as conversational
+                    // continuation and pass. Full-content parrots (FC-003b) and
+                    // mid-message verbatim runs still fail.
+                    if (IsHabitualOpenerRepetition(artifact.Content, prior, sharedPhrase, sharedLen))
+                        continue;
 
-                // 2026-07-10 low-information exemption — a shared verbatim run
-                // that is nothing but common English scaffolding ("we spend
-                // the rest of the", "then we can go", "so I was thinking") is
-                // register-continuity between two topically-adjacent replies,
-                // not template collapse. The May 3 "hey perez..." class this
-                // invariant was calibrated against had rich content tokens in
-                // the shared run — the shared phrase there carried meaning.
-                // Empirical anchor: 2026-07-10 10:26 dashboard SafeAck where
-                // Ani's second regen was a genuinely novel scene (crowded bar
-                // + "she's my muse, don't touch") but shared 6 tokens
-                // ("we spend the rest of the") with her prior sandcastle
-                // reply — every token a stop-word or common English scaffold.
-                if (IsLowInformationSharedRun(sharedPhrase))
-                    continue;
+                    // 2026-07-10 low-information exemption — a shared verbatim run
+                    // that is nothing but common English scaffolding ("we spend
+                    // the rest of the", "then we can go", "so I was thinking") is
+                    // register-continuity between two topically-adjacent replies,
+                    // not template collapse. The May 3 "hey perez..." class this
+                    // invariant was calibrated against had rich content tokens in
+                    // the shared run — the shared phrase there carried meaning.
+                    // Empirical anchor: 2026-07-10 10:26 dashboard SafeAck where
+                    // Ani's second regen was a genuinely novel scene (crowded bar
+                    // + "she's my muse, don't touch") but shared 6 tokens
+                    // ("we spend the rest of the") with her prior sandcastle
+                    // reply — every token a stop-word or common English scaffold.
+                    if (IsLowInformationSharedRun(sharedPhrase))
+                        continue;
+                }
 
                 // K.4b-diagnostic (2026-07-06) — dump the full comparison
                 // context so we can see what artifact.Content vs prior
@@ -386,32 +409,48 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         // against the prior; if it also carries a qualifying verbatim run,
         // the "opener + novel" framing is deceptive and we fail through.
         //
-        // **2027-01-01 PR #239 third review pass — Devin 🟡 + Copilot.**
-        // Re-check the suffix on the FULL normalized token sequence (emoji
-        // in place), not the substantive-filtered one: filtering emoji can
-        // both (a) fabricate false matches by making non-adjacent tokens
-        // contiguous ("all night 🛁 for you" → "all night for you") and
-        // (b) hide real matches by shrinking a 5-token copied ending to 4
-        // when emoji drops.
-        //
-        // **2027-01-01 PR #239 fourth review pass — Copilot.** The previous
-        // single ParrotingDetector.Check returned only the LONGEST match;
-        // a longer low-info scaffold run could mask a shorter content run.
-        //
-        // **2027-01-01 PR #239 fifth review pass — Devin 🟡.** Iterated
-        // string masking of the longest match also broke down: masking
-        // tokens in the suffix string could discard tokens that belonged to
-        // a separate content-bearing match, and substring IndexOf could
-        // match inside a word ("the" at the start of "theaters"). The
-        // token-level search below avoids both classes: it scans every
-        // content-bearing n-gram in the suffix token sequence for a
-        // whole-token match in the prior token sequence.
-        var suffixContentTokens = contentTokens.AsSpan(sharedLen).ToArray();
-        if (SuffixContainsContentBearingMatch(
-                suffixContentTokens, priorTokens, VerbatimNGramThreshold))
-            return false;
-
+        // Content-bearing suffix echo is now checked at the EvaluateAsync
+        // level via HasContentBearingSuffixEcho so both this exemption and
+        // the low-info exemption honor it consistently (PR #239 seventh
+        // review pass). If we reach here, the evaluator already confirmed
+        // no content-bearing duplicate exists in the suffix; the opener
+        // exemption can rely on opener-specific conditions alone.
         return true;
+    }
+
+    /// <summary>
+    /// Returns true when the shared phrase occupies position 0 of both
+    /// content and prior (via token-level comparison) AND the content's
+    /// post-opener suffix contains a content-bearing n-gram that also
+    /// appears contiguously in prior. When this holds, neither the
+    /// opener exemption nor the low-info exemption should rescue the
+    /// reply — the "clean opener + scaffold shared run" framing is
+    /// deceptive.
+    /// </summary>
+    internal static bool HasContentBearingSuffixEcho(
+        string content, string prior, string? sharedPhrase, int sharedLen)
+    {
+        if (string.IsNullOrWhiteSpace(sharedPhrase)) return false;
+        if (sharedLen <= 0) return false;
+
+        var contentTokens = ParrotingDetector.Tokenize(content);
+        var priorTokens   = ParrotingDetector.Tokenize(prior);
+        if (contentTokens.Length < sharedLen) return false;
+        if (priorTokens.Length   < sharedLen) return false;
+
+        // Shared phrase must occupy position 0 of both messages for the
+        // opener-style exemptions to apply at all. If not at position 0,
+        // the shared run is mid-message and the regular Fail path handles
+        // it (no exemption candidate).
+        var contentOpener = string.Join(' ', contentTokens.AsSpan(0, sharedLen).ToArray());
+        var priorOpener   = string.Join(' ', priorTokens.AsSpan(0, sharedLen).ToArray());
+        if (!string.Equals(contentOpener, sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(priorOpener,   sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
+
+        return SuffixContainsContentBearingMatch(
+            contentTokens.AsSpan(sharedLen).ToArray(),
+            priorTokens,
+            VerbatimNGramThreshold);
     }
 
     /// <summary>

@@ -310,6 +310,27 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_ScaffoldOpenerWithContentBearingSuffixCopy_Fails()
+    {
+        // PR #239 seventh review pass — Copilot. When the longest shared
+        // match is a scaffold-only opener, IsHabitualOpenerRepetition
+        // correctly declines (suffix has content-bearing copy). But the
+        // fall-through check IsLowInformationSharedRun(sharedPhrase) would
+        // exempt the scaffold opener, letting the copy slip through.
+        //
+        // Fix runs HasContentBearingSuffixEcho at the evaluator level
+        // BEFORE either exemption. Both exemptions are now inhibited when
+        // the suffix contains a content-bearing duplicate of prior.
+        var prior   = "i was just about to leave the porch light on";
+        var content = "i was just about to definitely leave the porch light on";
+
+        var artifact = Artifact(content, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeFalse(
+            "#239 seventh review — scaffold opener must not exempt a reply whose body copies prior");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
