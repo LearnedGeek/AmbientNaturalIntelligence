@@ -324,6 +324,17 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
     /// run is at the start of both messages, is within the opener token
     /// cap, and the new artifact has substantial novel content beyond the
     /// shared opener. Internal for testing.
+    ///
+    /// **2027-01-01 fix (PR #239 / #238):** previously compared the
+    /// normalized <paramref name="sharedPhrase"/> against raw content via
+    /// <c>StartsWith</c>. <see cref="ParrotingDetector.Tokenize"/> strips
+    /// outer punctuation from each token when building SharedPhrase, so
+    /// punctuated pet-name openers ("mmm— baby, hey. yeah i") produced a
+    /// SharedPhrase like "mmm baby hey yeah i" that did NOT `StartsWith`
+    /// the raw content. Result: the opener exemption falsely failed on
+    /// legitimate habitual openers the moment ConversationReply was
+    /// re-scoped in. Fix: normalize content and prior with the SAME
+    /// tokenizer, then compare token prefixes.
     /// </summary>
     internal static bool IsHabitualOpenerRepetition(
         string content, string prior, string? sharedPhrase, int sharedLen)
@@ -331,14 +342,25 @@ public sealed class SelfEchoInvariant : ICognitiveOutputInvariant
         if (string.IsNullOrWhiteSpace(sharedPhrase)) return false;
         if (sharedLen > OpenerTokenCap) return false;
 
-        // The shared run must be at position 0 in both messages.
-        if (!content.StartsWith(sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
-        if (!prior.StartsWith(sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
+        var contentTokens = ParrotingDetector.Tokenize(content);
+        var priorTokens   = ParrotingDetector.Tokenize(prior);
+
+        // Shared run must fit at position 0 of both normalized sequences.
+        if (contentTokens.Length < sharedLen) return false;
+        if (priorTokens.Length   < sharedLen) return false;
+
+        var contentPrefix = string.Join(' ', contentTokens.AsSpan(0, sharedLen).ToArray());
+        var priorPrefix   = string.Join(' ', priorTokens.AsSpan(0, sharedLen).ToArray());
+
+        if (!string.Equals(contentPrefix, sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(priorPrefix,   sharedPhrase, StringComparison.OrdinalIgnoreCase)) return false;
 
         // The new artifact must have substantive content after the opener
         // (rules out FC-003b byte-identical regen — sharedPhrase IS the
-        // full content there, so no novel suffix exists).
-        var novelSuffixLength = content.Length - sharedPhrase.Length;
-        return novelSuffixLength >= OpenerNovelSuffixMinChars;
+        // full content there, so no novel suffix exists). Measure on the
+        // normalized suffix so punctuation-only tails don't inflate length.
+        if (contentTokens.Length == sharedLen) return false;
+        var novelSuffix = string.Join(' ', contentTokens.AsSpan(sharedLen).ToArray());
+        return novelSuffix.Length >= OpenerNovelSuffixMinChars;
     }
 }

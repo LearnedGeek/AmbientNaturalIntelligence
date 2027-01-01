@@ -115,8 +115,13 @@ public static class ParrotingDetector
     /// Case-lowers and strips outer punctuation, then splits on whitespace.
     /// Internal punctuation (apostrophes, hyphens) is preserved because it
     /// changes identity of the token ("don't" vs "dont" shouldn't match).
+    /// Public so callers that compare against <see cref="Check"/>'s
+    /// SharedPhrase output can apply the same normalization to raw text
+    /// prefixes (PR #239 / #238 — the opener-exemption bug where raw
+    /// StartsWith on the normalized shared phrase falsely failed on
+    /// punctuated pet-name greetings like "mmm— baby, hey.").
     /// </summary>
-    private static string[] Tokenize(string input)
+    public static string[] Tokenize(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return Array.Empty<string>();
 

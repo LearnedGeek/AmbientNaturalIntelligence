@@ -123,6 +123,29 @@ public class SelfEchoInvariantTests
     }
 
     [Fact]
+    public async Task Evaluate_PunctuatedPetNameOpenerWithNovelSuffix_Passes()
+    {
+        // PR #239 review (Devin 🟡 + Copilot) — the opener exemption was
+        // comparing the normalized SharedPhrase ("mmm baby hey yeah i")
+        // against raw content ("mmm— baby, hey. yeah i") via StartsWith,
+        // which falsely failed because punctuation breaks the literal
+        // prefix match. Re-scoping SelfEcho to ConversationReply exposed
+        // this: legitimate punctuated pet-name openers would have been
+        // discarded into SafeAck. Fix normalizes both sides with
+        // ParrotingDetector.Tokenize before comparing. This regression
+        // test pins the punctuated-opener path as passing.
+        var prior  = "mmm— baby, hey. yeah i was just pouring coffee and thinking about you";
+        var output = "mmm— baby, hey. yeah i saw the neighbor walking her dog past the window";
+        // Shared 5-token normalized run: "mmm baby hey yeah i" (position 0
+        // in both) with ~40 chars of novel suffix → legitimate continuation.
+
+        var artifact = Artifact(output, new[] { prior });
+        var result = await _invariant.EvaluateAsync(artifact, CancellationToken.None);
+        result.Passed.Should().BeTrue(
+            "#239 review — punctuated habitual opener with substantive novel suffix must pass via opener exemption");
+    }
+
+    [Fact]
     public async Task Evaluate_ConversationReplyEchoesPriorReplyWith171CharOverlap_Fails()
     {
         // #238 regression anchor — 2027-01-01 10:50:52 CT reply (cid
