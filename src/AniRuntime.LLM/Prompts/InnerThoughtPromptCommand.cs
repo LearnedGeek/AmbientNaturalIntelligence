@@ -41,19 +41,25 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
             ? string.Join(" ", cs.NatureGrounding)
             : string.Empty;
 
-        var now      = snapshot.BuiltAt.ToLocalTime();
-        var timeLine = $"It is currently {now:h:mm tt} on {now:dddd}, {now:MMMM d}.";
+        var now = snapshot.BuiltAt.ToLocalTime();
 
-        // F-4 Phase 5a (2026-10-24) — elapsed-since-last-inner-thought line.
-        // When Temporal is provided and we have a prior thought, append a
-        // concrete elapsed-time phrase so Ani has a grounded sense of HOW
-        // LONG she's been quiet. Issue #184 — closes the "treats gist as
-        // current scene" trap: the system prompt names NOW explicitly so
-        // prior-cycle content below is unmistakably prior, not present.
-        if (input.Temporal?.HoursSinceLastInnerThought is { } hoursSince)
-        {
-            timeLine += $" Your last inner thought was {FormatElapsedPhrase(hoursSince)}.";
-        }
+        // Issue #236 (2027-01-02) — reshape the time anchor from a
+        // declarative prose sentence to a bracketed metadata line. The
+        // prior prose form — "It is currently 6:00 PM on Thursday,
+        // December 31." — was being echoed verbatim into inner-thought
+        // output by v7-inner, which treated the SYSTEM sentence as material
+        // to continue from. PR #205's USER→SYSTEM move closed the
+        // parenthetical-echo path; this change closes the declarative-
+        // prose-in-SYSTEM path. The bracketed shape is clearly non-prose
+        // and doesn't end as a continuable sentence.
+        //
+        // F-4 Phase 5a (2026-10-24) / #184 preserved — elapsed-time grounding
+        // still lives in this anchor so Ani has a concrete sense of HOW
+        // LONG she's been quiet; prior-cycle content below stays
+        // unmistakably prior. Shape changes; grounding doesn't.
+        var timeLine = input.Temporal?.HoursSinceLastInnerThought is { } hoursSince
+            ? $"[context: {now:HH:mm} {now:ddd} {now:MMM d} {now:yyyy} · last thought {FormatElapsedPhrase(hoursSince)}]"
+            : $"[context: {now:HH:mm} {now:ddd} {now:MMM d} {now:yyyy}]";
 
         var occupationLine = string.IsNullOrWhiteSpace(cs.Occupation)
             ? string.Empty
