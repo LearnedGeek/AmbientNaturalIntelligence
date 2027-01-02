@@ -135,7 +135,7 @@ public sealed class QwenArcExtractor : IArcExtractor
         CRITICAL anti-hallucination rules:
           - A [PERCEPT] or [MEMORY] about someone else's activity is NOT an arc of hers. Example: "[PERCEPT] Mark's publisher finished his cookbook" does NOT mean she has a cookbook project.
           - An [ANCHOR] grounds who she is; it is not by itself an in-flight arc. Only emit an arc from anchor substrate when [INNER], [WORLD], or [OUTREACH] entries show her currently engaging with that thread.
-          - Prefer evidence from [INNER] + [WORLD] + [OUTREACH] for arc identification. [PERCEPT]/[MEMORY]/[ANCHOR] supply context, not ownership. [OUTREACH] is first-person and ownership-qualifying: if she reaches out about a project, that's evidence she's working on it.
+          - Prefer evidence from [INNER] + [WORLD] + [OUTREACH] for arc identification. [PERCEPT]/[MEMORY]/[ANCHOR] supply context, not ownership. Use [OUTREACH] as ownership evidence ONLY when what she says shows her own involvement in the thread. Asking about, acknowledging, or relaying someone else's activity is NOT evidence that she is doing it. Example: "[OUTREACH] I said to Mark: 'how's your cookbook coming along?'" proves she asked about his cookbook, NOT that she is writing one.
 
         For each arc you find:
           - "name": short canonical name (e.g. "the shelf", "Peru cookbook", "conversation with Lila")
