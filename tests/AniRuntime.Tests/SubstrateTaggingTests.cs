@@ -1,3 +1,5 @@
+using AniRuntime.Core;
+using AniRuntime.Core.Models;
 using AniRuntime.LLM;
 using FluentAssertions;
 
@@ -93,5 +95,84 @@ public class SubstrateTaggingTests
 
         sanitized.Length.Should().Be(400);
         sanitized.Should().EndWith(" finish");
+    }
+
+    // ---------------------------------------------------------------------
+    // Issue #215 (2027-01-02) — OUTREACH tag for Ani-authored Episodic records.
+    // Prior to this addition, ALL Episodic tagged [MEMORY], which the arc and
+    // person-trope prompts treated as context-only. That made #215's substrate
+    // expansion a no-op for ownership attribution: Ani reaching out about a
+    // project could not establish an arc. Fix discriminates on canonical
+    // first-person prefixes from MemoryPrefixes.FormatOutreach /
+    // MemoryPrefixes.FormatSpeaker.
+    // ---------------------------------------------------------------------
+
+    [Fact]
+    public void Tag_OutboundOutreach_ReturnsOUTREACH()
+    {
+        var record = new MemoryRecord
+        {
+            Type    = MemoryType.Episodic,
+            Content = MemoryPrefixes.FormatOutreach("Mark", "you free tonight?"),
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("OUTREACH");
+    }
+
+    [Fact]
+    public void Tag_AniConversationTurn_ReturnsOUTREACH()
+    {
+        var record = new MemoryRecord
+        {
+            Type    = MemoryType.Episodic,
+            Content = MemoryPrefixes.FormatSpeaker(Roles.Ani, "Ani", "Mark", "yeah, I'm here"),
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("OUTREACH");
+    }
+
+    [Fact]
+    public void Tag_InboundConversationTurn_ReturnsMEMORY()
+    {
+        // Contact's turn → third person "{contactName} said:" — NOT
+        // Ani-authored, so NOT ownership-qualifying.
+        var record = new MemoryRecord
+        {
+            Type    = MemoryType.Episodic,
+            Content = MemoryPrefixes.FormatSpeaker("user", "Ani", "Mark", "hey"),
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("MEMORY");
+    }
+
+    [Fact]
+    public void Tag_ConversationSummary_ReturnsMEMORY()
+    {
+        // Conversation-summary records start with "Conversation (" —
+        // neither Ani-authored nor Mark-authored, just a compression
+        // artifact. Stays context-only.
+        var record = new MemoryRecord
+        {
+            Type    = MemoryType.Episodic,
+            Content = $"{MemoryPrefixes.ConversationSummary}2027-01-01): we talked about the shelf",
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("MEMORY");
+    }
+
+    [Fact]
+    public void Tag_AnchoredEpisodic_ReturnsANCHOR_NotOUTREACH()
+    {
+        // Anchored precedence wins over content-prefix discrimination.
+        // An anchored record with an outreach-shaped prefix is still an
+        // ANCHOR (foundation memory), not a live ownership witness.
+        var record = new MemoryRecord
+        {
+            Type      = MemoryType.Episodic,
+            DecayTier = DecayTier.Anchored,
+            Content   = MemoryPrefixes.FormatOutreach("Mark", "anchored reference"),
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("ANCHOR");
     }
 }
