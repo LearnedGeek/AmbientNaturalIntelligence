@@ -68,8 +68,9 @@ internal static class SubstrateTagging
     private static bool IsAniAuthored(string? content)
     {
         if (string.IsNullOrEmpty(content)) return false;
-        return content.StartsWith(MemoryPrefixes.OutreachPrefix, StringComparison.Ordinal)
-            || content.StartsWith(MemoryPrefixes.AniSaidPrefix,   StringComparison.Ordinal);
+        return content.StartsWith(MemoryPrefixes.OutreachPrefix,          StringComparison.Ordinal)
+            || content.StartsWith(MemoryPrefixes.AniSaidPrefix,           StringComparison.Ordinal)
+            || content.StartsWith(MemoryPrefixes.ReactiveShareWithPrefix, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -161,6 +161,24 @@ public class SubstrateTaggingTests
     }
 
     [Fact]
+    public void Tag_ReactiveShare_ReturnsOUTREACH()
+    {
+        // PR #240 round-3 review (Copilot) — ReactiveShareService.cs:207
+        // persists with its own "I shared with {contact}: ..." prefix. The
+        // round-1 IsAniAuthored check only matched OutreachPrefix +
+        // AniSaidPrefix, so reactive shares slipped through as [MEMORY]
+        // and lost ownership attribution. Fix recognizes the third Ani-
+        // authored prefix.
+        var record = new MemoryRecord
+        {
+            Type    = MemoryType.Episodic,
+            Content = MemoryPrefixes.FormatReactiveShare("Mark", "caught the same bird again today", "the feeder out front"),
+        };
+
+        SubstrateTagging.Tag(record).Should().Be("OUTREACH");
+    }
+
+    [Fact]
     public void Tag_AnchoredEpisodic_ReturnsANCHOR_NotOUTREACH()
     {
         // Anchored precedence wins over content-prefix discrimination.

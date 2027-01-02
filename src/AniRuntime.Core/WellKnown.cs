@@ -88,6 +88,25 @@ public static class MemoryPrefixes
     public const string AniSaidPrefix = "I said to ";
 
     /// <summary>
+    /// Prefix on an Episodic record that represents an Ani-authored
+    /// reactive share (reaction to something the contact just said).
+    /// Produced by <see cref="FormatReactiveShare"/>; consumed by
+    /// arc-extractor tagging so reactive shares register as Ani-authored
+    /// (ownership-qualifying) rather than context-only. Issue #215
+    /// 2027-01-02 — PR #240 round-3 review (Copilot).
+    /// </summary>
+    public const string ReactiveShareWithPrefix = "I shared with ";
+
+    /// <summary>
+    /// Formats a reactive-share record — what Ani shared unprompted as a
+    /// reaction to something the contact just said. First person to
+    /// prevent misattribution in inner thought processing; mirrors
+    /// <see cref="FormatOutreach"/> discipline.
+    /// </summary>
+    public static string FormatReactiveShare(string contactName, string message, string aboutSummary)
+        => $"{ReactiveShareWithPrefix}{contactName}: {message} (about: {aboutSummary})";
+
+    /// <summary>
     /// Formats an episodic memory with clear speaker attribution.
     /// Ani's own words use first person ("I said") to prevent the inner thought model
     /// from misattributing her words to the contact ("he said goodnight my king"

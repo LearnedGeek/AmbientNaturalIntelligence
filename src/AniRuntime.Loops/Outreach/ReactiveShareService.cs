@@ -204,7 +204,8 @@ public sealed class ReactiveShareService : IReactiveShareService
         // primed perspective drift in downstream composers. AttributedTo=Ani
         // + Provenance=Episodic + Type=Episodic still carry the structural
         // authorship signal — the prose no longer needs to duplicate it.
-        var shareContent = $"I shared with {charState.PrimaryContactName}: {message} (about: {shareable.Summary})";
+        var shareContent = MemoryPrefixes.FormatReactiveShare(
+            charState.PrimaryContactName, message, shareable.Summary);
         var shareEmission = ComposerEmissionExtensions.AniEmission(
             content:      shareContent,
             composerRole: CognitiveProducerKind.ReactiveShare,
