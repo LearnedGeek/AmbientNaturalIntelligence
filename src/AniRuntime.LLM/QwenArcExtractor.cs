@@ -123,18 +123,19 @@ public sealed class QwenArcExtractor : IArcExtractor
         You are an arc extractor.
 
         INPUT: a short list of someone's recent SUBSTRATE — a mix of kinds, plus the names of narrative arcs she is already tracking. Each substrate entry is tagged with its kind:
-          - [INNER]   her own inner thought / reflection
-          - [WORLD]   her own engagement with the world (an outing, an activity she did)
-          - [ANCHOR]  a foundation memory that anchors her identity
-          - [PERCEPT] an external event she perceived (the world changing around her)
-          - [MEMORY]  a prior semantic/episodic record
+          - [INNER]    her own inner thought / reflection
+          - [WORLD]    her own engagement with the world (an outing, an activity she did)
+          - [OUTREACH] her own initiated communication — an unprompted outreach or her own conversation turn (first person: "I said..." / "I reached out...")
+          - [ANCHOR]   a foundation memory that anchors her identity
+          - [PERCEPT]  an external event she perceived (the world changing around her)
+          - [MEMORY]   a prior semantic/episodic record (typically inbound or ambiguous authorship)
 
         TASK: identify multi-week narrative threads that are HERS. A valid arc is a project SHE is working on, a book SHE is writing/reading, a pending interaction SHE has, a creative work of HERS, or a decision SHE is making — with a beginning, a middle, and (eventually) an end. NOT valid: moods, sensations, abstract preferences, one-off observations, activities that belong to someone else.
 
         CRITICAL anti-hallucination rules:
           - A [PERCEPT] or [MEMORY] about someone else's activity is NOT an arc of hers. Example: "[PERCEPT] Mark's publisher finished his cookbook" does NOT mean she has a cookbook project.
-          - An [ANCHOR] grounds who she is; it is not by itself an in-flight arc. Only emit an arc from anchor substrate when [INNER] or [WORLD] entries show her currently engaging with that thread.
-          - Prefer evidence from [INNER] + [WORLD] for arc identification. [PERCEPT]/[MEMORY]/[ANCHOR] supply context, not ownership.
+          - An [ANCHOR] grounds who she is; it is not by itself an in-flight arc. Only emit an arc from anchor substrate when [INNER], [WORLD], or [OUTREACH] entries show her currently engaging with that thread.
+          - Prefer evidence from [INNER] + [WORLD] + [OUTREACH] for arc identification. [PERCEPT]/[MEMORY]/[ANCHOR] supply context, not ownership. A record's tag names WHO wrote the line, not who owns the thread it references. Use [OUTREACH] as ownership evidence ONLY when the message explicitly establishes her OWN participation in the thread — a first-person commitment, a plan she's acting on, something she did or is doing. Asking about, acknowledging, congratulating, or relaying someone else's activity is NOT ownership evidence even when she authored the message. Example: "[OUTREACH] I said to Mark: 'how's your cookbook coming along?'" proves she asked about HIS cookbook, NOT that she is writing one. Counter-example: "[OUTREACH] I reached out to Mark: 'finished the first shelf today'" IS evidence of an arc (the shelf) because she's reporting her own action.
 
         For each arc you find:
           - "name": short canonical name (e.g. "the shelf", "Peru cookbook", "conversation with Lila")
@@ -175,7 +176,7 @@ public sealed class QwenArcExtractor : IArcExtractor
             sb.AppendLine($"  [{i + 1}] [{tag}] {content}");
         }
         sb.AppendLine();
-        sb.AppendLine("Extract arc mentions per the taxonomy above — only threads that are HERS, grounded in [INNER]/[WORLD] evidence. Return JSON only.");
+        sb.AppendLine("Extract arc mentions per the taxonomy above — only threads that are HERS, grounded in [INNER]/[WORLD]/[OUTREACH] evidence. Return JSON only.");
         return sb.ToString();
     }
 }

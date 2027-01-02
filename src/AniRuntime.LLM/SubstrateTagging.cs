@@ -22,8 +22,22 @@ internal static class SubstrateTagging
     /// <summary>
     /// Returns the short tag label for <paramref name="record"/>. Precedence:
     /// Anchored tier > Perception type > WorldExperience source > InnerThought
-    /// type > fallback MEMORY. Anchor precedence matches the extractor
-    /// substrate-selection rules in ReflectionPhase.SelectArcExtractorSubstrate.
+    /// type > Ani-authored Episodic (OUTREACH) > fallback MEMORY. Anchor
+    /// precedence matches the extractor substrate-selection rules in
+    /// ReflectionPhase.SelectArcExtractorSubstrate.
+    ///
+    /// **Issue #215 2027-01-02 — OUTREACH branch.** Ani-authored Episodic
+    /// records (outreach + her conversation turns) carry canonical
+    /// first-person prefixes from <see cref="MemoryPrefixes.FormatOutreach"/>
+    /// and <see cref="MemoryPrefixes.FormatSpeaker"/>. Those records ARE
+    /// ownership evidence (Ani said / reached out about X), so they tag
+    /// as <c>OUTREACH</c> — ownership-qualifying like <c>INNER</c> /
+    /// <c>WORLD</c>. Inbound / conversation-summary / ambiguous Episodic
+    /// records stay <c>MEMORY</c> (context-only). Prior to this addition,
+    /// Episodic records uniformly tagged <c>MEMORY</c>, which meant the
+    /// arc + trope extractor prompts rejected them for ownership
+    /// attribution even after <see cref="MemoryType.Episodic"/> entered
+    /// the substrate union.
     /// </summary>
     public static string Tag(MemoryRecord record)
     {
@@ -39,7 +53,24 @@ internal static class SubstrateTagging
                 : "INNER";
         }
 
+        if (record.Type == MemoryType.Episodic && IsAniAuthored(record.Content))
+            return "OUTREACH";
+
         return "MEMORY";
+    }
+
+    /// <summary>
+    /// True iff <paramref name="content"/> carries a canonical Ani-authored
+    /// first-person prefix — the outreach form or the conversation-turn form.
+    /// Detection is exact-prefix against the shared constants so renaming
+    /// either wording in one place breaks both (no drift).
+    /// </summary>
+    private static bool IsAniAuthored(string? content)
+    {
+        if (string.IsNullOrEmpty(content)) return false;
+        return content.StartsWith(MemoryPrefixes.OutreachPrefix,          StringComparison.Ordinal)
+            || content.StartsWith(MemoryPrefixes.AniSaidPrefix,           StringComparison.Ordinal)
+            || content.StartsWith(MemoryPrefixes.ReactiveShareWithPrefix, StringComparison.Ordinal);
     }
 
     /// <summary>

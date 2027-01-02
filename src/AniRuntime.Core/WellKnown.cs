@@ -70,6 +70,43 @@ public static class MemoryPrefixes
     public const string ConversationSummary = "Conversation (";
 
     /// <summary>
+    /// Prefix on an Episodic record that represents an unprompted outreach
+    /// Ani sent. Produced by <see cref="FormatOutreach"/>; consumed by
+    /// attribution + arc-extractor tagging to distinguish Ani-authored
+    /// Episodic records (ownership-qualifying) from inbound / ambiguous
+    /// ones. Issue #215 2027-01-02.
+    /// </summary>
+    public const string OutreachPrefix = "I reached out to ";
+
+    /// <summary>
+    /// Prefix on an Episodic record that represents Ani's own conversation
+    /// turn. Produced by <see cref="FormatSpeaker"/> when
+    /// <c>speakerRole == Roles.Ani</c>; consumed by arc-extractor tagging
+    /// to distinguish Ani-authored conversation records from inbound ones.
+    /// Issue #215 2027-01-02.
+    /// </summary>
+    public const string AniSaidPrefix = "I said to ";
+
+    /// <summary>
+    /// Prefix on an Episodic record that represents an Ani-authored
+    /// reactive share (reaction to something the contact just said).
+    /// Produced by <see cref="FormatReactiveShare"/>; consumed by
+    /// arc-extractor tagging so reactive shares register as Ani-authored
+    /// (ownership-qualifying) rather than context-only. Issue #215
+    /// 2027-01-02 — PR #240 round-3 review (Copilot).
+    /// </summary>
+    public const string ReactiveShareWithPrefix = "I shared with ";
+
+    /// <summary>
+    /// Formats a reactive-share record — what Ani shared unprompted as a
+    /// reaction to something the contact just said. First person to
+    /// prevent misattribution in inner thought processing; mirrors
+    /// <see cref="FormatOutreach"/> discipline.
+    /// </summary>
+    public static string FormatReactiveShare(string contactName, string message, string aboutSummary)
+        => $"{ReactiveShareWithPrefix}{contactName}: {message} (about: {aboutSummary})";
+
+    /// <summary>
     /// Formats an episodic memory with clear speaker attribution.
     /// Ani's own words use first person ("I said") to prevent the inner thought model
     /// from misattributing her words to the contact ("he said goodnight my king"
@@ -79,7 +116,7 @@ public static class MemoryPrefixes
     {
         // Ani's words → first person so retrieval preserves self-attribution
         if (speakerRole == Roles.Ani)
-            return $"I said to {contactName}: \"{content}\"";
+            return $"{AniSaidPrefix}{contactName}: \"{content}\"";
 
         // Contact's words → third person (already clear)
         return $"{contactName} said: \"{content}\"";
@@ -97,7 +134,7 @@ public static class MemoryPrefixes
     /// First person to prevent misattribution in inner thought processing.
     /// </summary>
     public static string FormatOutreach(string contactName, string content)
-        => $"I reached out to {contactName}: \"{content}\"";
+        => $"{OutreachPrefix}{contactName}: \"{content}\"";
 }
 
 /// <summary>

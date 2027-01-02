@@ -143,11 +143,12 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         You are a shared-trope extractor.
 
         INPUT: a short list of someone's recent SUBSTRATE — a mix of kinds — the canonical cast of people in her world, the primary contact's name to EXCLUDE, and names of people already tracked. Each substrate entry is tagged with its kind:
-          - [INNER]   her own inner thought / reflection
-          - [WORLD]   her own engagement with the world
-          - [ANCHOR]  a foundation memory that anchors her identity
-          - [PERCEPT] an external event she perceived
-          - [MEMORY]  a prior semantic/episodic record
+          - [INNER]    her own inner thought / reflection
+          - [WORLD]    her own engagement with the world
+          - [OUTREACH] her own initiated communication — an unprompted outreach or her own conversation turn (first person)
+          - [ANCHOR]   a foundation memory that anchors her identity
+          - [PERCEPT]  an external event she perceived
+          - [MEMORY]   a prior semantic/episodic record (typically inbound or ambiguous authorship)
 
         TASK: for each entry, identify if it mentions anyone from the canonical cast. For each match, emit {name, trope} where:
           - "name" is a canonical name drawn from the canonical cast (never a name not in the cast; never the primary contact).
@@ -158,7 +159,7 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
         Incorrect trope: "Lila texted Mark yesterday about her trip" (that's an event)
         Incorrect trope: "the customer at the shop" (not canonical cast)
 
-        Entry kind guidance: [INNER]/[WORLD] are her lived substrate — strongest trope evidence. [ANCHOR] is foundation lore — emit a trope only when the anchor describes a general pattern, not a one-off event. [PERCEPT]/[MEMORY] can CONFIRM a stored trope (list shown below under ALREADY TRACKED) but should not ALONE invent a new one — a [PERCEPT] that matches a stored pattern re-emits that stored pattern verbatim; a [PERCEPT] that would introduce a brand-new pattern not already stored should be dropped unless an [INNER] or [WORLD] entry supports it.
+        Entry kind guidance: [INNER]/[WORLD]/[OUTREACH] are her lived substrate — strongest trope evidence. [OUTREACH] is first-person (she wrote it); evidence from [OUTREACH] is ONLY trope-qualifying when she is naming a pattern she's noticing about that person, not when she is asking about them, acknowledging them, or relaying what they said back. Example: "[OUTREACH] I said to Mark: 'Lila always remembers the little things'" is a trope about Lila; "[OUTREACH] I said to Mark: 'did Lila text you?'" is not. [ANCHOR] is foundation lore — emit a trope only when the anchor describes a general pattern, not a one-off event. [PERCEPT]/[MEMORY] can CONFIRM a stored trope (list shown below under ALREADY TRACKED) but should not ALONE invent a new one — a [PERCEPT] that matches a stored pattern re-emits that stored pattern verbatim; a [PERCEPT] that would introduce a brand-new pattern not already stored should be dropped unless an [INNER], [WORLD], or [OUTREACH] entry supports it.
 
         When confirming an existing pattern, emit the stored trope text VERBATIM so slots don't accrue near-duplicate phrasings. When adding a genuinely new pattern, emit the new wording.
 
@@ -224,7 +225,7 @@ public sealed class QwenPersonTropeExtractor : IPersonTropeExtractor
             sb.AppendLine($"  [{i + 1}] [{tag}] {content}");
         }
         sb.AppendLine();
-        sb.AppendLine("Extract canonical-cast tropes per the taxonomy above — prefer [INNER]/[WORLD] evidence. Return JSON only.");
+        sb.AppendLine("Extract canonical-cast tropes per the taxonomy above — prefer [INNER]/[WORLD]/[OUTREACH] evidence. Return JSON only.");
         return sb.ToString();
     }
 }

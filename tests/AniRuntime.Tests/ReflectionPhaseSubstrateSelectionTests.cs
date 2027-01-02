@@ -309,4 +309,68 @@ public class ReflectionPhaseSubstrateSelectionTests
 
         selected.Should().Contain(r => r.Type == MemoryType.Perception);
     }
+
+    [Fact]
+    public void Expanded_IncludesEpisodic_WhenFlagOn()
+    {
+        // Issue #215 (2027-01-02) — outbound outreaches persist as Episodic
+        // (OutreachPipeline.cs:432). They must flow into arc extraction so
+        // Ani's own initiated communication shapes OngoingArcs, not just
+        // her inner thoughts. Previously Episodic was silently dropped by
+        // the selector.
+        var pool = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Episodic),
+            MakeRecord(MemoryType.Episodic),
+            MakeRecord(MemoryType.InnerThought),
+        };
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(
+            pool, NoAnchors, window: 10, Options(cap: 0.30));
+
+        selected.Should().Contain(r => r.Type == MemoryType.Episodic);
+    }
+
+    [Fact]
+    public void Expanded_EpisodicCountsAsNonGenerated_NotAgainstInnerThoughtCap()
+    {
+        // Issue #215 (2027-01-02) — Episodic is Ani's initiated communication
+        // (or an inbound message from Mark), NOT a model-generated thought.
+        // It must share the non-generated pool with Perceptions + Anchors,
+        // not the InnerThought-capped bucket. Otherwise a conversation-heavy
+        // day would push the cap-effective InnerThought share below its floor.
+        var pool = new List<MemoryRecord>();
+        for (var i = 0; i < 5; i++) pool.Add(MakeRecord(MemoryType.Episodic));
+        for (var i = 0; i < 10; i++) pool.Add(MakeRecord(MemoryType.InnerThought));
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(
+            pool, NoAnchors, window: 10, Options(cap: 0.30));
+
+        // InnerThought cap = floor(10 * 0.30) = 3 — must hold regardless of
+        // Episodic presence. Non-generated slots (10 - 3 = 7) fill from
+        // Episodic + Perceptions + Anchors by recency; here that's all 5
+        // Episodic records plus 2 more slots unfilled.
+        selected.Count(r => r.Type == MemoryType.InnerThought).Should().BeLessThanOrEqualTo(3);
+        selected.Count(r => r.Type == MemoryType.Episodic).Should().Be(5);
+    }
+
+    [Fact]
+    public void Legacy_FlagOff_ExcludesEpisodic()
+    {
+        // Flag OFF must restore InnerThought-only selection; Episodic
+        // records are dropped alongside everything else that isn't
+        // InnerThought. Protects legacy rollback behavior.
+        var pool = new List<MemoryRecord>
+        {
+            MakeRecord(MemoryType.Episodic),
+            MakeRecord(MemoryType.Episodic),
+            MakeRecord(MemoryType.InnerThought),
+        };
+
+        var selected = ReflectionPhase.SelectArcExtractorSubstrate(
+            pool, NoAnchors, window: 10, Options(expanded: false));
+
+        selected.Should().OnlyContain(r => r.Type == MemoryType.InnerThought);
+        selected.Should().HaveCount(1);
+    }
 }
