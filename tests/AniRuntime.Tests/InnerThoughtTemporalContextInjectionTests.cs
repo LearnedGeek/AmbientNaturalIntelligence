@@ -47,7 +47,7 @@ public class InnerThoughtTemporalContextInjectionTests
         var (system, user) = PromptBuilder.BuildInnerThoughtPrompt(
             Snapshot(), temporal: null);
 
-        user.Should().NotContain("Thoughts you've had recently");
+        user.Should().NotContain("Recent inner thoughts");
         system.Should().NotContain("last thought ");
     }
 
@@ -59,7 +59,7 @@ public class InnerThoughtTemporalContextInjectionTests
         var (system, user) = PromptBuilder.BuildInnerThoughtPrompt(
             Snapshot(), temporal: empty);
 
-        user.Should().NotContain("Thoughts you've had recently");
+        user.Should().NotContain("Recent inner thoughts");
         system.Should().NotContain("last thought ");
     }
 
@@ -79,7 +79,7 @@ public class InnerThoughtTemporalContextInjectionTests
         // metadata ("[context: ... · last thought 3 hours ago]").
         system.Should().Contain("last thought 3 hours ago");
         system.Should().Contain("[context:");
-        user.Should().NotContain("Thoughts you've had recently");
+        user.Should().NotContain("Recent inner thoughts");
     }
 
     [Fact]
@@ -100,8 +100,8 @@ public class InnerThoughtTemporalContextInjectionTests
         // sentence to prevent v7-inner echoing SYSTEM as continuation.
         system.Should().Contain("[context:");
         system.Should().Contain("last thought 3 hours ago");
-        user.Should().Contain("Thoughts you've had recently");
-        user.Should().Contain("prior cycles, not now");
+        user.Should().Contain("Recent inner thoughts");
+        user.Should().Contain("prior cycles, not the current scene");
         user.Should().Contain("3 hours ago");
         user.Should().Contain("I think about how light moves through glass.");
         user.Should().Contain("yesterday");  // 22h → "yesterday" bucket (stands alone)
@@ -146,6 +146,46 @@ public class InnerThoughtTemporalContextInjectionTests
         system.Should().Contain("Oct");
         system.Should().Contain("2026");
         system.Should().MatchRegex(@"\[context: \d{2}:\d{2} \w{3} \w{3} \d{1,2} \d{4}\]");
+    }
+
+    [Fact]
+    public void BuildInnerThoughtPrompt_RecentInnerThoughtsHeader_NotSecondPerson()
+    {
+        // Issue #237 regression pin. Prior header "Thoughts you've had
+        // recently" primed second-person self-reference: v7-inner was
+        // generating verbatim-inverted-pronoun follow-ups (prior "I'm
+        // lying here flat out" → next cycle "You're lying flat out").
+        // The neutral "Recent inner thoughts" label removes the "you"
+        // priming without losing the "prior, not now" framing.
+        var ctx = new TemporalContext(3.0, new List<RecentInnerThought>
+        {
+            new("I think about the rain.", BuiltAt.AddHours(-3)),
+        });
+
+        var (_, user) = PromptBuilder.BuildInnerThoughtPrompt(
+            Snapshot(), temporal: ctx);
+
+        user.Should().Contain("Recent inner thoughts");
+        user.Should().NotContain("Thoughts you've had recently");
+        user.Should().Contain("prior cycles, not the current scene");
+    }
+
+    [Fact]
+    public void BuildInnerThoughtPrompt_Rules_ProhibitSelfSecondPerson()
+    {
+        // Issue #237 regression pin. The prior rule ("Never use 'she',
+        // 'her', or 'hers' to refer to yourself") covered third-person
+        // self-reference but not second-person. v7-inner exploited the
+        // gap. The extended rule now enumerates "you" / "your" alongside
+        // "she" / "her" / "hers" in the same prohibited-pronouns list
+        // and adds a concrete negative-example line matching the
+        // observed failure mode.
+        var (system, _) = PromptBuilder.BuildInnerThoughtPrompt(
+            Snapshot(), temporal: null);
+
+        system.Should().Contain("you");  // rule text itself
+        system.Should().Contain("\"you\", or \"your\" to refer to yourself");
+        system.Should().Contain("never narrate yourself in second person");
     }
 
     [Fact]

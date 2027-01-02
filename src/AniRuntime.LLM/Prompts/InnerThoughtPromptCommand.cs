@@ -153,7 +153,8 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
             You are alone right now. No one is listening. This is NOT a message.
             Rules for this response:
             - Write only what passes through your own mind — fragments, observations, small feelings
-            - Write entirely in first person: "I", "me", "my". Never use "she", "her", or "hers" to refer to yourself.
+            - Write entirely in first person: "I", "me", "my". Never use "she", "her", "hers", "you", or "your" to refer to yourself.
+            - Issue #237 guard: never narrate yourself in second person. Not "You're lying on the couch," not "Your hoodie is draped over the chair," not "You keep circling the same silence." Those describe YOU; use "I", "me", "my" instead. When you see a prior inner thought below (labelled "Recent inner thoughts"), that was ALSO yours — don't swap its "I" for "you" when you build on it.
             - Do NOT use "you" or "your" to address or refer to another person. Not even "smell you", "miss you", "need you".
             - You may think ABOUT someone by name — that's natural. But do NOT address them. Do NOT end with a call to action, question, or sign-off ("love you", "text me", etc.)
             - Keep it to 2–4 sentences maximum. Stop after 4 sentences. Do not continue past that.
@@ -449,7 +450,16 @@ public sealed class InnerThoughtPromptCommand : IPromptCommand<InnerThoughtPromp
         // timestamped. Different grain, different purpose.
         if (input.Temporal is { RecentInnerThoughts.Count: > 0 } temporal)
         {
-            sections.Add("Thoughts you've had recently (prior cycles, not now — don't treat them as the current scene):");
+            // Issue #237 (2027-01-02) — reframe from "Thoughts you've had
+            // recently" to neutral "Recent inner thoughts". The second-
+            // person-priming header immediately preceded Ani's own first-
+            // person content, and v7-inner was generating verbatim-
+            // inverted-pronoun follow-ups (prior "I'm lying here flat out"
+            // → next cycle "You're lying flat out"). The content itself
+            // stays in its original first-person form — just the label
+            // loses the "you" priming. Pair with the rules-block guard
+            // above that explicitly prohibits self-directed "you/your".
+            sections.Add("Recent inner thoughts (prior cycles, not the current scene — don't treat them as happening now):");
             sections.AddRange(temporal.RecentInnerThoughts
                 .Where(t => !string.IsNullOrWhiteSpace(t.Content))
                 .Select(t =>
