@@ -150,10 +150,17 @@ public class PromptBuilderTests
 
         var (system, _) = PromptBuilder.BuildInnerThoughtPrompt(snapshot);
 
-        system.Should().Contain("It is currently",
+        // Issue #236 (2027-01-02) — time anchor moved from prose
+        // sentence ("It is currently 7:34 AM on Friday, May 1.") to
+        // bracketed metadata ("[context: 07:34 Fri May 1 2026]"). The
+        // Apr 30 / May 1 hallucinated-time grounding requirement is
+        // preserved: the day + month + year must still be in SYSTEM so
+        // the fine-tune can anchor to walltime rather than confabulating.
+        system.Should().Contain("[context:",
             "Apr 30 / May 1 hallucinated-time tag class — inner thought MUST anchor to walltime");
-        system.Should().Contain("Friday");
+        system.Should().Contain("Fri");
         system.Should().Contain("May");
+        system.Should().Contain("2026");
     }
 
     [Fact]
@@ -168,9 +175,11 @@ public class PromptBuilderTests
 
         var (system, _) = PromptBuilder.BuildInnerThoughtPrompt(snapshot);
 
-        // The exact local-hour rendering depends on the runtime TZ; just
-        // assert the pattern is present.
-        system.Should().MatchRegex(@"It is currently \d{1,2}:\d{2} (AM|PM) on \w+,? \w+ \d{1,2}\.");
+        // Issue #236 (2027-01-02) — bracketed metadata shape, 24h
+        // format. Exact local-hour rendering depends on the runtime TZ;
+        // assert the structural pattern (`[context: HH:mm Ddd Mmm d
+        // yyyy]`) is present, not the specific hour.
+        system.Should().MatchRegex(@"\[context: \d{2}:\d{2} \w{3} \w{3} \d{1,2} \d{4}\]");
     }
 
     // ── Agentic Lens Layer 5: Inner-thought subject-space opener ───────────────

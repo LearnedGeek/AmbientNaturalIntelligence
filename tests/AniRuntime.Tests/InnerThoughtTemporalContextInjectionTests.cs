@@ -48,7 +48,7 @@ public class InnerThoughtTemporalContextInjectionTests
             Snapshot(), temporal: null);
 
         user.Should().NotContain("Thoughts you've had recently");
-        system.Should().NotContain("Your last inner thought was");
+        system.Should().NotContain("last thought ");
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class InnerThoughtTemporalContextInjectionTests
             Snapshot(), temporal: empty);
 
         user.Should().NotContain("Thoughts you've had recently");
-        system.Should().NotContain("Your last inner thought was");
+        system.Should().NotContain("last thought ");
     }
 
     [Fact]
@@ -74,7 +74,11 @@ public class InnerThoughtTemporalContextInjectionTests
         var (system, user) = PromptBuilder.BuildInnerThoughtPrompt(
             Snapshot(), temporal: elapsedOnly);
 
-        system.Should().Contain("Your last inner thought was");
+        // Issue #236 (2027-01-02) — elapsed-time anchor moved from prose
+        // sentence ("Your last inner thought was 3 hours ago.") to bracketed
+        // metadata ("[context: ... · last thought 3 hours ago]").
+        system.Should().Contain("last thought 3 hours ago");
+        system.Should().Contain("[context:");
         user.Should().NotContain("Thoughts you've had recently");
     }
 
@@ -91,13 +95,57 @@ public class InnerThoughtTemporalContextInjectionTests
         var (system, user) = PromptBuilder.BuildInnerThoughtPrompt(
             Snapshot(), temporal: ctx);
 
-        system.Should().Contain("Your last inner thought was 3 hours ago.");
+        // Issue #236 (2027-01-02) — bracketed metadata shape replaces
+        // the prior prose "Your last inner thought was 3 hours ago."
+        // sentence to prevent v7-inner echoing SYSTEM as continuation.
+        system.Should().Contain("[context:");
+        system.Should().Contain("last thought 3 hours ago");
         user.Should().Contain("Thoughts you've had recently");
         user.Should().Contain("prior cycles, not now");
         user.Should().Contain("3 hours ago");
         user.Should().Contain("I think about how light moves through glass.");
         user.Should().Contain("yesterday");  // 22h → "yesterday" bucket (stands alone)
         user.Should().Contain("mystery section");
+    }
+
+    [Fact]
+    public void BuildInnerThoughtPrompt_TimeAnchor_IsBracketedMetadataNotProse()
+    {
+        // Issue #236 regression pin. The v7-inner fine-tune echoed the
+        // prior declarative time sentence ("It is currently 6:00 PM on
+        // Thursday, December 31.") as the opening line of its output,
+        // treating the SYSTEM sentence as material to continue from.
+        //
+        // The bracketed metadata shape is structurally non-prose — it
+        // doesn't end as a continuable sentence. Acceptance for the
+        // post-deploy observation window: zero occurrences of
+        // `It is (now|currently) \d` in inner-thought content.
+        var (system, _) = PromptBuilder.BuildInnerThoughtPrompt(
+            Snapshot(), temporal: null);
+
+        system.Should().NotContain("It is currently ");
+        system.Should().NotContain("It is now ");
+        system.Should().Contain("[context:");
+    }
+
+    [Fact]
+    public void BuildInnerThoughtPrompt_TimeAnchor_IncludesDateInMetadata()
+    {
+        // Pin that the bracketed metadata still carries the minimum
+        // grounding (hour/day/month/date/year). The shape changed; the
+        // grounding did not.
+        var (system, _) = PromptBuilder.BuildInnerThoughtPrompt(
+            Snapshot(), temporal: null);
+
+        // BuiltAt is 2026-10-24 18:00 UTC. Local-time conversion depends
+        // on the CI runner's TZ, so only assert on the parts of the
+        // metadata that are stable under TZ — the day, month name
+        // abbreviation, and year. Hour is not asserted here because it
+        // shifts with local offset; the shape test above already covers
+        // the fact that the metadata contains a time.
+        system.Should().Contain("Oct");
+        system.Should().Contain("2026");
+        system.Should().MatchRegex(@"\[context: \d{2}:\d{2} \w{3} \w{3} \d{1,2} \d{4}\]");
     }
 
     [Fact]
