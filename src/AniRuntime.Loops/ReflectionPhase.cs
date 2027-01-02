@@ -548,10 +548,18 @@ public class ReflectionPhase
                     "F4_ARC_EXTRACT anchored-memory fetch failed — extractors run without anchors this cycle");
             }
 
-            // Fetch recent Perception + InnerThought records outside the
-            // decay batch so newer engagement evidence can crowd out stale
-            // anchors during selection (SelectArcExtractorSubstrate orders
-            // newest-first before truncating to the window).
+            // Fetch recent Perception + InnerThought + Episodic records
+            // outside the decay batch so newer engagement evidence can
+            // crowd out stale anchors during selection
+            // (SelectArcExtractorSubstrate orders newest-first before
+            // truncating to the window).
+            //
+            // Issue #215 (2027-01-02) — Episodic added. Outbound outreaches
+            // persist as Episodic at OutreachPipeline.cs:432, reactive
+            // shares at ReactiveShareService.cs:215, inbound conversation
+            // messages at SqliteConversationService.cs:271. Ani's own
+            // initiated communication is part of her life and should
+            // inform ArcState the same way her inner thoughts do.
             var fetchSize = Math.Max(
                 Math.Max(_options.OngoingArcsReflectionWindow, _options.KnownPeopleReflectionWindow),
                 10) * 2;
@@ -563,6 +571,9 @@ public class ReflectionPhase
                 var freshInnerThoughts = await _search
                     .GetByTypeAsync(MemoryType.InnerThought, fetchSize, ct)
                     .ConfigureAwait(false);
+                var freshEpisodic = await _search
+                    .GetByTypeAsync(MemoryType.Episodic, fetchSize, ct)
+                    .ConfigureAwait(false);
 
                 var byId = new Dictionary<Guid, MemoryRecord>();
                 foreach (var r in recentMemories)
@@ -570,6 +581,8 @@ public class ReflectionPhase
                 foreach (var r in freshPerceptions.Where(r => !byId.ContainsKey(r.Id)))
                     byId[r.Id] = r;
                 foreach (var r in freshInnerThoughts.Where(r => !byId.ContainsKey(r.Id)))
+                    byId[r.Id] = r;
+                foreach (var r in freshEpisodic.Where(r => !byId.ContainsKey(r.Id)))
                     byId[r.Id] = r;
 
                 extractorRecentPool = byId.Values.ToList();
@@ -823,6 +836,19 @@ public class ReflectionPhase
             .Where(r => r.Type == MemoryType.Perception
                      && r.DecayTier != DecayTier.Anchored);
 
+        // Issue #215 (2027-01-02) — Episodic records: Ani's own initiated
+        // communication + inbound user messages. Persisted by
+        // OutreachPipeline.cs:432 (outbound outreach), ReactiveShareService.
+        // cs:215 (reactive share), SqliteConversationService.cs:271
+        // (inbound). Previously absent from the substrate union; their
+        // omission meant conversation-day arcs had no evidence. Shares
+        // the non-generated pool with Perceptions + Anchors (no own cap
+        // initially — observation post-deploy decides whether a
+        // conversation-heavy day dominates enough to need one).
+        var episodic = recentMemories
+            .Where(r => r.Type == MemoryType.Episodic
+                     && r.DecayTier != DecayTier.Anchored);
+
         // Anchored seeds (foundation memories). Fetched separately by the
         // caller because GetDecayEligibleAsync excludes anchored records.
         // Keeps every record — including anchored Perception — so anchors
@@ -866,6 +892,7 @@ public class ReflectionPhase
             seen.Add(r.Id);
 
         var otherSelected = perceptions
+            .Concat(episodic)
             .Concat(anchored)
             .OrderByDescending(r => r.OccurredAt)
             .Where(r => seen.Add(r.Id))
